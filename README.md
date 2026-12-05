@@ -1,6 +1,6 @@
 # code-activity
 
-A small summary of what I code in my free time. Most of my projects live in private repos, so a web page cannot read them directly. Once a night a GitHub Actions job runs `activity.mjs` with a read-only token, adds up my commits and languages, and commits one file, `activity.json`, holding totals and shares only. My portfolio site reads that file.
+A small summary of what I code in my free time. Most of my projects live in private repos, so a web page cannot read them directly. Once a night a GitHub Actions job runs `activity.mjs` with a read-only token, adds up my commits, languages and the frameworks and tools my projects use, and commits one file, `activity.json`, holding totals and shares only. My portfolio site reads that file.
 
 The summary only sees work that has been pushed to GitHub. Commits that exist only on my machine are not counted until I push them.
 
@@ -16,7 +16,7 @@ https://raw.githubusercontent.com/neville-bot/code-activity/main/activity.json
 
 GitHub serves it with `access-control-allow-origin: *`, so a browser on any site can fetch it, and with `cache-control: max-age=300`, so a new version can take about 5 minutes to show up. It is served as `text/plain`; parse it as JSON anyway.
 
-Top-level keys: `schema`, `generated`, `since`, `totals`, `languages`, `languages90d`, `kinds`, `projects`. Before every write the script checks keys, types, dates, ranges, sums, sort order and the allowed strings, and refuses to write a file that breaks any of them. What the numbers mean (how commits are counted, how the 90-day mix is weighted, which language is a project's main one) is covered by the tests.
+Top-level keys: `schema`, `generated`, `since`, `totals`, `languages`, `languages90d`, `kinds`, `projects`, `tools`. Before every write the script checks keys, types, dates, ranges, sums, sort order and the allowed strings, and refuses to write a file that breaks any of them. What the numbers mean (how commits are counted, how the 90-day mix is weighted, which language is a project's main one) is covered by the tests.
 
 - **Keys.** Exactly these keys at every level. `schema` goes up only on a breaking change; readers should ignore keys they do not know.
 - **Dates.** `generated` and `since` are `YYYY-MM-DD` dates (UTC). No other date or time appears in the file. `generated` is the day the content last changed.
@@ -25,11 +25,12 @@ Top-level keys: `schema`, `generated`, `since`, `totals`, `languages`, `language
 - **Last 90 days.** `languages90d` is an estimate, and says so (`"estimate": true` plus a fixed `basis` sentence): each project's current language mix, weighted by its commits in the last 90 days. Its `shares` list is empty when there were no commits in that window.
 - **Projects.** `projects` lists only the repos named in the project map that pass the counting rules below, sorted by commits. Private projects appear under a placeholder label such as `Sports data A`; public ones under their name. Each entry has that label, a kind, whether the repo is private, its main language, its language shares and its commit counts.
 - **Kinds.** `kinds` adds up `projects` by kind, so its sums can be lower than `totals`.
-- **Strings.** Every piece of text in the file is a label from the project map, a kind from the `kinds` list in `config.json`, a language name from GitHub, `"Other"`, the fixed `basis` sentence, or one of the two dates. That is what stops any other repo name from getting in.
+- **Tools.** Each entry in `tools` is a display name, a group (Front end, Back end, Data, Testing, Build and deploy) and how many counted repos use it (1 or more). Tools are found from `package.json` (dependencies and devDependencies), `pyproject.toml`, `requirements*.txt` and `Cargo.toml`, plus Dockerfiles and compose files, a `.github/workflows` folder and a `Caddyfile`, at the repo root or one folder down, on the default branch. Only names on the fixed list in `activity.mjs` are published. Sorted by count, then by name.
+- **Strings.** Every piece of text in the file is a label from the project map, a kind from the `kinds` list in `config.json`, a language name from GitHub, `"Other"`, a tool or group name from that list, the fixed `basis` sentence, or one of the two dates. That is what stops any other repo name from getting in.
 
 ## What is never published
 
-Commit messages, file names, branch names, the name of any private repo, or the name of any repo that is not in the project map. Repos outside the map still add to `totals`, `languages` and `languages90d`, but their names appear nowhere: not in the file, not in the job log.
+Commit messages, file names, branch names, the name of any private repo, the name of any repo that is not in the project map, the name of any dependency that is not on the tool list, and which repo uses which tool. Repos outside the map still add to `totals`, `languages`, `languages90d` and `tools`, but their names appear nowhere: not in the file, not in the job log.
 
 `activity.json` holds no times. This repo's own git history shows the date and time of each commit made to this repo (the nightly job's and mine), and nothing about work in other repos.
 
@@ -49,6 +50,7 @@ Limits:
 
 - Only each repo's default branch on GitHub is read. Work on other branches, and work that has not been pushed, is not counted.
 - Languages are measured in bytes, not lines.
+- Tools are found only in the listed files, at the root or one folder down. Versions are not read.
 - The 90-day language mix is an estimate, as described above.
 - A commit is mine when GitHub links its author email to my account. Commits made under an email that is not linked to the account are not counted.
 
@@ -84,7 +86,7 @@ When the token expires, GitHub answers with HTTP 401, the script exits with an e
 gh secret set ACTIVITY_TOKEN -R neville-bot/code-activity
 ```
 
-The job also fails, and keeps the last file, on any other HTTP error, any GraphQL error, a reply that is not JSON, a token with invalid characters, a missing or malformed project map, more than 100 repos, a repo from the project map missing from GitHub's answer, no repo passing the rules, or a file that breaks the rules above.
+The job also fails, and keeps the last file, on any other HTTP error, any GraphQL error, a reply that is not JSON, a token with invalid characters, a missing or malformed project map, more than 100 repos, more than 100 dependency files, a repo from the project map missing from GitHub's answer, no repo passing the rules, or a file that breaks the rules above.
 
 ## Running it locally
 
@@ -101,6 +103,8 @@ ACTIVITY_PROJECTS="$(jq -c . projects.private.json)" ACTIVITY_TOKEN=$(gh auth to
 ```
 
 A local run with the GitHub CLI's token sees every private repo, so its totals can differ from the job's. Do not commit a locally generated `activity.json`; the nightly job publishes it.
+
+A run makes three requests to GitHub: one for the account, one for the repos, their languages, commit counts and top two folder levels, and one for the dependency files found in counted repos (skipped when no counted repo has one, so two requests).
 
 The file is only rewritten when something other than `generated` changed.
 

@@ -7,6 +7,115 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // A private project's label: words, a space, one capital letter (e.g. "Sports data A").
 export const PLACEHOLDER = /^[A-Z][A-Za-z ]* [A-Z]$/;
 
+export const GROUPS = ["Front end", "Back end", "Data", "Testing", "Build and deploy"];
+// The only tool names that can ever be published: "<source>:<name>" -> [display name, group].
+export const TOOLS = {
+  "npm:react": ["React", "Front end"],
+  "npm:next": ["Next.js", "Front end"],
+  "npm:tailwindcss": ["Tailwind CSS", "Front end"],
+  "npm:@tailwindcss/vite": ["Tailwind CSS", "Front end"],
+  "npm:@tailwindcss/postcss": ["Tailwind CSS", "Front end"],
+  "npm:@tauri-apps/api": ["Tauri", "Front end"],
+  "cargo:tauri": ["Tauri", "Front end"],
+  "npm:maplibre-gl": ["MapLibre", "Front end"],
+  "npm:d3": ["D3", "Front end"],
+  "npm:d3-shape": ["D3", "Front end"],
+  "npm:recharts": ["Recharts", "Front end"],
+  "npm:sass": ["Sass", "Front end"],
+  "npm:express": ["Express", "Back end"],
+  "pypi:fastapi": ["FastAPI", "Back end"],
+  "pypi:anthropic": ["Claude API", "Back end"],
+  "npm:@anthropic-ai/sdk": ["Claude API", "Back end"],
+  "npm:pg": ["Postgres", "Data"],
+  "pypi:psycopg": ["Postgres", "Data"],
+  "pypi:psycopg2": ["Postgres", "Data"],
+  "pypi:psycopg2-binary": ["Postgres", "Data"],
+  "cargo:rusqlite": ["SQLite", "Data"],
+  "pypi:sqlalchemy": ["SQLAlchemy", "Data"],
+  "pypi:redis": ["Redis", "Data"],
+  "pypi:beautifulsoup4": ["Beautiful Soup", "Data"],
+  "npm:cheerio": ["Cheerio", "Data"],
+  "npm:vitest": ["Vitest", "Testing"],
+  "npm:jest": ["Jest", "Testing"],
+  "pypi:pytest": ["pytest", "Testing"],
+  "npm:@playwright/test": ["Playwright", "Testing"],
+  "npm:@testing-library/react": ["Testing Library", "Testing"],
+  "npm:vite": ["Vite", "Build and deploy"],
+  "npm:esbuild": ["esbuild", "Build and deploy"],
+  "marker:docker": ["Docker", "Build and deploy"],
+  "marker:actions": ["GitHub Actions", "Build and deploy"],
+  "marker:caddy": ["Caddy", "Build and deploy"],
+};
+
+const MANIFEST = /^(package\.json|pyproject\.toml|Cargo\.toml|requirements[A-Za-z0-9_.-]*\.txt)$/;
+
+// [path, entry] for every entry at depth 0 and 1 of a GraphQL tree listing.
+// ponytail: depth 1 only; files deeper down (e.g. a/b/package.json) are not seen.
+function entries(tree) {
+  const out = [];
+  for (const e of tree?.entries ?? []) {
+    out.push([e.name, e]);
+    if (e.type === "tree") for (const c of e.object?.entries ?? []) out.push([`${e.name}/${c.name}`, c]);
+  }
+  return out;
+}
+
+export function manifestPaths(tree) {
+  return entries(tree)
+    .filter(([path, e]) => e.type === "blob" && MANIFEST.test(path.split("/").pop()))
+    .map(([path]) => path);
+}
+
+// Display names of allowlisted tools one repo uses, from its tree listing and manifest texts.
+export function repoTools(tree, manifests) {
+  const keys = [];
+  for (const [path, e] of entries(tree)) {
+    const base = path.split("/").pop();
+    if (e.type === "blob" && (base.startsWith("Dockerfile") || /^(docker-)?compose\.ya?ml$/.test(base))) keys.push("marker:docker");
+    if (e.type === "blob" && base === "Caddyfile") keys.push("marker:caddy");
+    if (e.type === "tree" && path === ".github/workflows") keys.push("marker:actions");
+  }
+  const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o);
+  for (const { path, text } of manifests) {
+    const base = path.split("/").pop();
+    if (base === "package.json") {
+      let pkg;
+      try {
+        pkg = JSON.parse(text);
+      } catch {
+        continue; // a broken file costs only accuracy
+      }
+      for (const field of ["dependencies", "devDependencies"]) {
+        if (plain(pkg?.[field])) for (const k of Object.keys(pkg[field])) keys.push(`npm:${k}`);
+      }
+      continue;
+    }
+    const source = base === "Cargo.toml" ? "cargo" : "pypi";
+    // ponytail: loose line parsing (line-leading word + leading word of each quoted string);
+    // the allowlist gates output, so a stray word costs accuracy, never privacy.
+    for (const line of text.split("\n")) {
+      const l = line.split("#")[0];
+      const words = [l.match(/^\s*([A-Za-z0-9_.-]+)/)?.[1]];
+      for (const m of l.matchAll(/"([^"]*)"|'([^']*)'/g)) words.push((m[1] ?? m[2]).match(/^[A-Za-z0-9_.-]+/)?.[0]);
+      for (const w of words) {
+        if (w) keys.push(source === "pypi" ? `pypi:${w.toLowerCase().replace(/[-_.]+/g, "-")}` : `cargo:${w}`);
+      }
+    }
+  }
+  return new Set(keys.filter((k) => Object.hasOwn(TOOLS, k)).map((k) => TOOLS[k][0]));
+}
+
+// Counting rules 2-5: not excluded, has my commits, has language bytes, mostly my commits.
+// ponytail: commits under emails not linked to the account are not counted (rule 5 and totals);
+// add the email to the account or switch to author.emails from a secret.
+function counts(n, exclude) {
+  if (exclude.includes(n.name)) return false;
+  const t = n.defaultBranchRef?.target;
+  if (!t || t.mine.totalCount === 0) return false;
+  if (n.languages.edges.reduce((s, e) => s + e.size, 0) === 0) return false;
+  return t.mine.totalCount * 2 >= t.all.totalCount;
+}
+
 // Turns the GraphQL response into the public summary (spec counting rules 1-5).
 // Forks and archived repos are filtered out by the query (rule 1).
 export function summarize(data, config, today) {
@@ -19,15 +128,7 @@ export function summarize(data, config, today) {
   const missing = Object.keys(config.projects).filter((name) => !names.has(name));
   if (missing.length) throw new Error(`configured repos missing: ${missing.length}`);
 
-  // ponytail: commits under emails not linked to the account are not counted (rule 5 and totals);
-  // add the email to the account or switch to author.emails from a secret.
-  const counted = nodes.filter((n) => {
-    if (config.exclude.includes(n.name)) return false;
-    const t = n.defaultBranchRef?.target;
-    if (!t || t.mine.totalCount === 0) return false;
-    if (n.languages.edges.reduce((s, e) => s + e.size, 0) === 0) return false;
-    return t.mine.totalCount * 2 >= t.all.totalCount;
-  });
+  const counted = nodes.filter((n) => counts(n, config.exclude));
   if (counted.length === 0) throw new Error("no repo counts");
 
   const sum = (key) => counted.reduce((s, n) => s + n.defaultBranchRef.target[key].totalCount, 0);
@@ -73,6 +174,13 @@ export function summarize(data, config, today) {
   }
   const kinds = [...byKind.values()].sort((a, b) => b.commits - a.commits || cmp(a.kind, b.kind));
 
+  const used = new Map();
+  for (const n of counted) for (const name of repoTools(n.defaultBranchRef.target.tree, n.manifests ?? [])) add(used, name, 1);
+  const group = Object.fromEntries(Object.values(TOOLS));
+  const tools = [...used]
+    .map(([name, projects]) => ({ name, group: group[name], projects }))
+    .sort((a, b) => b.projects - a.projects || cmp(a.name, b.name));
+
   return {
     schema: 1,
     generated: today,
@@ -86,10 +194,11 @@ export function summarize(data, config, today) {
     },
     kinds,
     projects,
+    tools,
   };
 }
 
-// Throws on any contract C1-C8 break. Messages name the rule and a path, never a value
+// Throws on any contract C1-C9 break. Messages name the rule and a path, never a value
 // (a bad value could be a private repo name).
 export function checkContract(a, config, data) {
   const fail = (rule, at) => {
@@ -122,7 +231,7 @@ export function checkContract(a, config, data) {
     if (v.length === 0 ? !mayBeEmpty : Math.abs(v.reduce((s, e) => s + e.share, 0) - 1) > 0.0005 * (v.length + 1) + 1e-9) fail("C4", at);
   };
 
-  keys(a, ["schema", "generated", "since", "totals", "languages", "languages90d", "kinds", "projects"], "top");
+  keys(a, ["schema", "generated", "since", "totals", "languages", "languages90d", "kinds", "projects", "tools"], "top");
   if (a.schema !== 1) fail("C1", "schema");
   for (const k of ["generated", "since"]) if (typeof a[k] !== "string" || !DATE.test(a[k])) fail("C2", k);
   keys(a.totals, ["projects", "commits", "commits90d"], "totals");
@@ -162,8 +271,30 @@ export function checkContract(a, config, data) {
     if (i > 0 && !after(a.projects[i - 1], p, "name")) fail("C6", at);
   });
 
+  // C9: allowlisted names with their own group, 1..totals.projects, unique, sorted by projects desc then name.
+  const toolGroup = Object.fromEntries(Object.values(TOOLS));
+  const seen = new Set();
+  list(a.tools, "tools").forEach((t, i) => {
+    const at = `tools.${i}`;
+    keys(t, ["name", "group", "projects"], at);
+    const prev = a.tools[i - 1];
+    if (
+      typeof t.name !== "string" ||
+      !Object.hasOwn(toolGroup, t.name) ||
+      t.group !== toolGroup[t.name] ||
+      !Number.isInteger(t.projects) ||
+      t.projects < 1 ||
+      t.projects > a.totals.projects ||
+      seen.has(t.name) ||
+      (prev && (prev.projects < t.projects || (prev.projects === t.projects && cmp(prev.name, t.name) > 0)))
+    ) {
+      fail("C9", at);
+    }
+    seen.add(t.name);
+  });
+
   // C8: every string outside the two dates is on the allowlist; languages from every repo, counted or not.
-  const allowed = new Set([...names, ...kinds, "Other", BASIS]);
+  const allowed = new Set([...names, ...kinds, "Other", BASIS, ...Object.keys(toolGroup), ...GROUPS]);
   for (const n of data.viewer.repositories.nodes) for (const e of n.languages.edges) allowed.add(e.node.name);
   const walk = (v, at) => {
     if (typeof v === "string") {
@@ -191,6 +322,7 @@ export const QUERY = `query ($me: ID!, $start: GitTimestamp!, $recent: GitTimest
     repositories(ownerAffiliations: OWNER, isFork: false, isArchived: false, first: 100) {
       pageInfo { hasNextPage }
       nodes {
+        id
         name
         isPrivate
         languages(first: 100) { edges { size node { name } } }
@@ -200,6 +332,7 @@ export const QUERY = `query ($me: ID!, $start: GitTimestamp!, $recent: GitTimest
               all: history(since: $start) { totalCount }
               mine: history(since: $start, author: {id: $me}) { totalCount }
               recent: history(since: $recent, author: {id: $me}) { totalCount }
+              tree { entries { name type object { ... on Tree { entries { name type } } } } }
             }
           }
         }
@@ -208,10 +341,11 @@ export const QUERY = `query ($me: ID!, $start: GitTimestamp!, $recent: GitTimest
   }
 }`;
 
-// Two requests: the account node ID (needed by the author filter, never stored), then QUERY.
+// Two requests: the account node ID (needed by the author filter, never stored), then QUERY;
+// a third reads the dependency files found, if any.
 // ponytail: no retry; a failed night keeps the last good file and the next run retries.
 // Add one retry if failures show up in practice.
-export async function fetchData(token, since, today, fetchFn) {
+export async function fetchData(token, since, today, fetchFn, exclude = []) {
   // Printable non-space ASCII only; undici would quote a bad header value in its error.
   if (typeof token !== "string" || !/^[\x21-\x7E]+$/.test(token)) throw new Error("ACTIVITY_TOKEN has invalid characters");
   const post = async (query, variables) => {
@@ -237,14 +371,31 @@ export async function fetchData(token, since, today, fetchFn) {
   const me = (await post("query { viewer { id } }")).viewer.id;
   const ago = new Date(Date.parse(`${today}T00:00:00Z`) - 90 * 86400000).toISOString().slice(0, 10);
   const recent = ago > since ? ago : since; // YYYY-MM-DD compares as text
-  return post(QUERY, { me, start: `${since}T00:00:00Z`, recent: `${recent}T00:00:00Z` });
+  const data = await post(QUERY, { me, start: `${since}T00:00:00Z`, recent: `${recent}T00:00:00Z` });
+
+  const files = data.viewer.repositories.nodes
+    .filter((n) => counts(n, exclude))
+    .flatMap((n) => manifestPaths(n.defaultBranchRef.target?.tree).map((path) => ({ n, path })));
+  if (files.length === 0) return data;
+  // ponytail: 100-file cap keeps the third request one page; split it if a real run passes 100.
+  if (files.length > 100) throw new Error(`too many dependency files: ${files.length}`);
+  // Names and paths go in variables only, never in the query text.
+  const decls = files.map((_, i) => `$r${i}: ID!, $e${i}: String!`).join(", ");
+  const fields = files.map((_, i) => `f${i}: node(id: $r${i}) { ... on Repository { object(expression: $e${i}) { ... on Blob { text isTruncated } } } }`);
+  const variables = Object.fromEntries(files.flatMap(({ n, path }, i) => [[`r${i}`, n.id], [`e${i}`, `HEAD:${path}`]]));
+  const blobs = await post(`query (${decls}) {\n  ${fields.join("\n  ")}\n}`, variables);
+  files.forEach(({ n, path }, i) => {
+    const o = blobs?.[`f${i}`]?.object;
+    if (typeof o?.text === "string" && o.isTruncated !== true) (n.manifests ??= []).push({ path, text: o.text });
+  });
+  return data;
 }
 
 // Any failure throws before the write, so the last good file stays.
 // The file changes only when content does; `generated` alone never rewrites it.
 export async function run({ token, projects, dir, today, fetchFn }) {
   const config = { ...JSON.parse(readFileSync(join(dir, "config.json"), "utf8")), ...projectMap(projects) };
-  const data = await fetchData(token, config.since, today, fetchFn);
+  const data = await fetchData(token, config.since, today, fetchFn, config.exclude);
   const activity = summarize(data, config, today);
   checkContract(activity, config, data);
   const file = join(dir, "activity.json");

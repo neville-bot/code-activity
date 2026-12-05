@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { checkContract, fetchData, PLACEHOLDER, QUERY, run, summarize } from "./activity.mjs";
+import { checkContract, fetchData, GROUPS, manifestPaths, PLACEHOLDER, QUERY, repoTools, run, summarize, TOOLS } from "./activity.mjs";
 
 globalThis.fetch = () => {
   throw new Error("network in test");
@@ -20,6 +20,8 @@ function repo(name, opts = {}) {
     mine = 10,
     recent = 4,
     noBranch = false,
+    tree,
+    manifests,
   } = opts;
   return {
     name,
@@ -34,8 +36,10 @@ function repo(name, opts = {}) {
             all: { totalCount: all },
             mine: { totalCount: mine },
             recent: { totalCount: recent },
+            ...(tree ? { tree } : {}),
           },
         },
+    ...(manifests ? { manifests } : {}),
   };
 }
 
@@ -263,7 +267,7 @@ test("projects lists named counted repos with config name, kind and private flag
     config,
     "2026-12-03",
   );
-  assert.deepEqual(Object.keys(out), ["schema", "generated", "since", "totals", "languages", "languages90d", "kinds", "projects"]);
+  assert.deepEqual(Object.keys(out), ["schema", "generated", "since", "totals", "languages", "languages90d", "kinds", "projects", "tools"]);
   assert.deepEqual(out.projects, [
     {
       name: "Project A",
@@ -371,13 +375,16 @@ test("kinds sum named projects only, sorted by commits, then kind", () => {
   assert.deepEqual(Object.keys(out.kinds[0]), ["kind", "projects", "commits", "commits90d"]);
 });
 
+const pkg = (deps) => ({ path: "package.json", text: JSON.stringify({ dependencies: Object.fromEntries(deps.map((d) => [d, "1"])) }) });
+
 // A valid summary to break one thing at a time; secret-thing counts but is unnamed.
+// Tools: React 2, Docker 1, Vitest 1.
 function contractCase() {
   const data = response([
-    repo("alpha", { languages: { JavaScript: 900, CSS: 100 }, recent: 3 }),
-    repo("beta"),
+    repo("alpha", { languages: { JavaScript: 900, CSS: 100 }, recent: 3, tree: tree(["Dockerfile"]), manifests: [pkg(["react"])] }),
+    repo("beta", { manifests: [pkg(["react"])] }),
     repo("gamma", { languages: { Go: 1000 } }),
-    repo("secret-thing", { languages: { Rust: 500 } }),
+    repo("secret-thing", { languages: { Rust: 500 }, manifests: [pkg(["vitest", "secret-thing-lib"])] }),
     repo("old-practice", { noBranch: true, languages: { Haskell: 100 } }),
   ]);
   return { data, out: summarize(data, config, "2026-12-03") };
@@ -563,7 +570,77 @@ test("contract C8 rejects any other string and does not repeat it in the error",
   assert.doesNotThrow(() => checkContract(out, config, data));
 });
 
+test("tools counts each display name once per counted repo across manifests and markers", () => {
+  const out = summarize(
+    response([
+      repo("alpha", { tree: tree(["Dockerfile", "deploy/compose.yaml"]), manifests: [pkg(["react"]), { path: "web/package.json", text: '{"devDependencies":{"react":"1"}}' }] }),
+      repo("beta", { manifests: [pkg(["react", "vitest"])] }),
+      repo("gamma"),
+    ]),
+    config,
+    "2026-12-03",
+  );
+  assert.deepEqual(out.tools, [
+    { name: "React", group: "Front end", projects: 2 },
+    { name: "Docker", group: "Build and deploy", projects: 1 },
+    { name: "Vitest", group: "Testing", projects: 1 },
+  ]);
+  assert.equal(Object.keys(out).at(-1), "tools");
+});
+
+test("an uncounted or excluded repo adds no tools", () => {
+  const cfg = { ...config, exclude: ["secret-thing"] };
+  const out = summarize(
+    response([
+      ...named(),
+      repo("old-practice", { mine: 0, manifests: [pkg(["react"])] }),
+      repo("secret-thing", { manifests: [pkg(["react"])] }),
+    ]),
+    cfg,
+    "2026-12-03",
+  );
+  assert.deepEqual(out.tools, []);
+});
+
+test("a dependency off the allowlist appears nowhere in the output", () => {
+  const out = summarize(response([repo("alpha", { manifests: [pkg(["secret-thing-lib", "react"])] }), repo("beta"), repo("gamma")]), config, "2026-12-03");
+  assert.deepEqual(out.tools, [{ name: "React", group: "Front end", projects: 1 }]);
+  assert.ok(!JSON.stringify(out).includes("secret-thing"));
+});
+
+test("tools is empty when no counted repo uses an allowlisted tool", () => {
+  const out = summarize(response([repo("alpha", { manifests: [pkg(["secret-thing-lib"])] }), repo("beta"), repo("gamma")]), config, "2026-12-03");
+  assert.deepEqual(out.tools, []);
+});
+
+test("contract C9 rejects a bad tool entry without naming it", () => {
+  rejects((o) => (o.tools[0].name = "secret-thing"), "C9");
+  rejects((o) => (o.tools[0].name = ["React"]), "C9");
+  rejects((o) => (o.tools[0].group = "Testing"), "C9");
+  rejects((o) => (o.tools[1].projects = 0), "C9");
+  rejects((o) => (o.tools[0].projects = o.totals.projects + 1), "C9");
+  rejects((o) => (o.tools[0].projects = 1.5), "C9");
+  rejects((o) => (o.tools[2] = { ...o.tools[1] }), "C9");
+  rejects((o) => ([o.tools[1], o.tools[2]] = [o.tools[2], o.tools[1]]), "C9");
+  rejects((o) => ([o.tools[0], o.tools[1]] = [o.tools[1], o.tools[0]]), "C9");
+});
+
+test("contract C1 rejects a tool entry with an extra or missing key, or no tools list", () => {
+  rejects((o) => (o.tools[0].repos = ["alpha"]), "C1");
+  rejects((o) => delete o.tools[0].group, "C1");
+  rejects((o) => delete o.tools, "C1");
+  rejects((o) => (o.tools = {}), "C1");
+});
+
+test("contract accepts an empty tools list", () => {
+  const { data, out } = contractCase();
+  out.tools = [];
+  assert.doesNotThrow(() => checkContract(out, config, data));
+});
+
 // Records calls; answers the id request, then the main query (or a forced failure).
+// The repo's tree holds no dependency file, so no third request is made.
+const plainRepo = () => repo("alpha", { tree: tree(["README.md", "src/"]) });
 function stubFetch({ status = 200, errors } = {}) {
   const calls = [];
   const fn = async (url, init) => {
@@ -573,13 +650,13 @@ function stubFetch({ status = 200, errors } = {}) {
       ok: status >= 200 && status < 300,
       status,
       json: async () =>
-        errors ? { errors } : { data: first ? { viewer: { id: "ME" } } : response([repo("alpha")]) },
+        errors ? { errors } : { data: first ? { viewer: { id: "ME" } } : response([plainRepo()]) },
     };
   };
   return { fn, calls };
 }
 
-test("fetchData posts twice to the GraphQL endpoint with a bearer token", async () => {
+test("fetchData posts twice when no repo has a manifest", async () => {
   const { fn, calls } = stubFetch();
   const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
   assert.equal(calls.length, 2);
@@ -591,7 +668,7 @@ test("fetchData posts twice to the GraphQL endpoint with a bearer token", async 
   }
   assert.equal(calls[0].body.query, "query { viewer { id } }");
   assert.equal(calls[1].body.query, QUERY);
-  assert.deepEqual(data, response([repo("alpha")]));
+  assert.deepEqual(data, response([plainRepo()]));
 });
 
 test("fetchData sends the account id, the start date and the 90-day date as variables", async () => {
@@ -685,6 +762,76 @@ test("fetchData starts the 90-day window no earlier than since", async () => {
   assert.equal(calls[1].body.variables.recent, "2026-11-01T00:00:00Z");
 });
 
+// A repo node with a node id and a tree listing.
+const withTree = (name, paths) => ({ ...repo(name, { tree: tree(paths) }), id: `R_${name}` });
+// One aliased answer of the manifest query: fN is the repository node itself.
+const blob = (text, isTruncated = false) => ({ object: { text, isTruncated } });
+
+test("fetchData posts three times when a repo has a manifest", async () => {
+  const text = '{"dependencies":{"react":"1"}}';
+  const { fn, calls } = replies(idReply, { data: response([withTree("secret-thing", ["web/package.json"])]) }, { data: { f0: blob(text) } });
+  const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(calls.length, 3);
+  const { query, variables } = calls[2].body;
+  assert.ok(query.includes("node(id: $r0)") && query.includes("object(expression: $e0)"));
+  assert.ok(!query.includes("secret-thing") && !query.includes("package.json"));
+  assert.deepEqual(variables, { r0: "R_secret-thing", e0: "HEAD:web/package.json" });
+  assert.deepEqual(data.viewer.repositories.nodes[0].manifests, [{ path: "web/package.json", text }]);
+});
+
+test("an excluded repo's manifests are not requested", async () => {
+  const main = response([withTree("secret-thing", ["package.json"]), withTree("alpha", ["README.md"])]);
+  const { fn, calls } = replies(idReply, { data: main });
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn, ["secret-thing"]);
+  assert.equal(calls.length, 2);
+});
+
+test("an uncounted repo's manifests are not requested", async () => {
+  const uncounted = [
+    { ...repo("secret-thing", { mine: 0, tree: tree(["package.json"]) }), id: "R_secret-thing" },
+    { ...repo("old-practice", { mine: 4, all: 10, tree: tree(["package.json"]) }), id: "R_old-practice" },
+    { ...repo("beta", { languages: {}, tree: tree(["package.json"]) }), id: "R_beta" },
+  ];
+  const { fn, calls } = replies(idReply, { data: response([...uncounted, withTree("alpha", ["README.md"])]) });
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(calls.length, 2);
+});
+
+test("a repo without a default branch is not read for manifests", async () => {
+  const { fn, calls } = replies(idReply, { data: response([{ ...repo("alpha", { noBranch: true }), id: "R_alpha" }]) });
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(calls.length, 2);
+});
+
+test("a truncated or non-text blob is skipped", async () => {
+  const main = response([withTree("alpha", ["package.json", "web/package.json", "api/pyproject.toml"])]);
+  const third = { data: { f0: blob("{}", true), f1: { object: null }, f2: { object: {} } } };
+  const { fn, calls } = replies(idReply, { data: main }, third);
+  const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(calls.length, 3);
+  assert.equal(data.viewer.repositories.nodes[0].manifests, undefined);
+});
+
+test("more than 100 manifest files fails with only the count", async () => {
+  const paths = Array.from({ length: 101 }, (_, i) => `secret-thing-${i}/package.json`);
+  const { fn, calls } = replies(idReply, { data: response([withTree("alpha", paths)]) });
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
+    assert.match(e.message, /^too many dependency files: \d+$/);
+    return true;
+  });
+  assert.equal(calls.length, 2);
+});
+
+test("the third request's GraphQL errors report types only", async () => {
+  const errors = [{ type: "NOT_FOUND", message: "Could not resolve secret-thing" }];
+  const { fn } = replies(idReply, { data: response([withTree("alpha", ["package.json"])]) }, { errors });
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
+    assert.match(e.message, /NOT_FOUND/);
+    assert.ok(!e.message.includes("secret-thing"));
+    return true;
+  });
+});
+
 // Runs the script itself; the preload replaces fetch so the child stays offline.
 const script = fileURLToPath(new URL("./activity.mjs", import.meta.url));
 function entry(extraEnv = {}) {
@@ -737,12 +884,16 @@ function tempDir() {
 // The private part of the test config, as ACTIVITY_PROJECTS text.
 const projects = JSON.stringify({ exclude: config.exclude, projects: config.projects });
 
-// Serves the id request, then `data`; or fails every request with `status`.
-const serve = (data, status = 200) => async (url, init) => ({
-  ok: status === 200,
-  status,
-  json: async () => ({ data: JSON.parse(init.body).variables ? data : { viewer: { id: "ME" } } }),
-});
+// Serves the id request, then `data`, then `files` (the manifest answer), in request order;
+// or fails every request with `status`.
+const serve = (data, status = 200, files) => {
+  const answers = [{ viewer: { id: "ME" } }, data, files];
+  let i = 0;
+  return async () => {
+    const answer = answers[i++];
+    return { ok: status === 200, status, json: async () => ({ data: answer }) };
+  };
+};
 
 const file = (dir) => path.join(dir, "activity.json");
 
@@ -772,6 +923,27 @@ test("run rewrites the file with the new date when content changes", async () =>
   const out = JSON.parse(fs.readFileSync(file(dir), "utf8"));
   assert.equal(out.generated, "2026-12-04");
   assert.equal(out.totals.commits, 31);
+});
+
+test("run end to end publishes tools", async () => {
+  const dir = tempDir();
+  const data = response([
+    withTree("alpha", ["package.json", "Dockerfile"]),
+    withTree("beta", ["web/package.json"]),
+    withTree("gamma", ["README.md"]),
+  ]);
+  const files = {
+    f0: blob('{"dependencies":{"react":"1","secret-thing-lib":"1"}}'),
+    f1: blob('{"devDependencies":{"react":"1","vitest":"1"}}'),
+  };
+  await run({ token: "tok", projects, dir, today: "2026-12-03", fetchFn: serve(data, 200, files) });
+  const out = JSON.parse(fs.readFileSync(file(dir), "utf8"));
+  assert.deepEqual(out.tools, [
+    { name: "React", group: "Front end", projects: 2 },
+    { name: "Docker", group: "Build and deploy", projects: 1 },
+    { name: "Vitest", group: "Testing", projects: 1 },
+  ]);
+  assert.ok(!fs.readFileSync(file(dir), "utf8").includes("secret-thing"));
 });
 
 test("run leaves the existing file untouched when the fetch fails", async () => {
@@ -831,4 +1003,128 @@ test("committed activity.json passes the contract and uses placeholder labels fo
   const data = response([repo("languages", { languages: Object.fromEntries(langs.map((n) => [n, 1])) })]);
   checkContract(a, real, data);
   for (const p of a.projects.filter((p) => p.private)) assert.match(p.name, PLACEHOLDER);
+});
+
+// Builds the GraphQL tree shape two levels deep; a trailing "/" makes a folder.
+function tree(paths) {
+  const root = { entries: [] };
+  const entry = (list, name, isTree) => {
+    let e = list.find((x) => x.name === name);
+    if (!e) {
+      e = { name, type: isTree ? "tree" : "blob", object: isTree ? { entries: [] } : null };
+      list.push(e);
+    }
+    return e;
+  };
+  for (const p of paths) {
+    const isTree = p.endsWith("/");
+    const parts = p.replace(/\/$/, "").split("/");
+    if (parts.length === 1) entry(root.entries, parts[0], isTree);
+    else entry(entry(root.entries, parts[0], true).object.entries, parts[1], isTree);
+  }
+  return root;
+}
+
+const tools = (paths, manifests = []) => [...repoTools(tree(paths), manifests)].sort();
+
+test("manifestPaths finds dependency files at the root and one folder down", () => {
+  const t = tree([
+    "package.json",
+    "web/package.json",
+    "package-lock.json",
+    "pyproject.toml",
+    "src-tauri/Cargo.toml",
+    "requirements-local.txt",
+    "tests/requirements.txt",
+    "requirements.txt.bak",
+    "README.md",
+    "docs/",
+  ]);
+  assert.deepEqual(manifestPaths(t).sort(), [
+    "package.json",
+    "pyproject.toml",
+    "requirements-local.txt",
+    "src-tauri/Cargo.toml",
+    "tests/requirements.txt",
+    "web/package.json",
+  ]);
+  assert.deepEqual(manifestPaths(null), []);
+  assert.deepEqual(manifestPaths({ entries: [{ name: "web", type: "tree", object: null }, { name: "package.json", type: "blob", object: null }] }), ["package.json"]);
+});
+
+test("repoTools reads dependencies and devDependencies from package.json", () => {
+  const text = JSON.stringify({
+    name: "secret-thing",
+    dependencies: { react: "^19", "secret-thing-lib": "1" },
+    devDependencies: { vitest: "^3" },
+    peerDependencies: { jest: "*" },
+  });
+  assert.deepEqual(tools(["web/package.json"], [{ path: "web/package.json", text }]), ["React", "Vitest"]);
+});
+
+test("repoTools reads pyproject.toml arrays and normalises names", () => {
+  const text = [
+    "[project]",
+    'name = "secret-thing"',
+    'requires-python = ">=3.12"',
+    "dependencies = [",
+    '  "psycopg[binary]>=3.2",',
+    '  "SQLAlchemy>=2",',
+    "]",
+    "[project.optional-dependencies]",
+    'dev = ["pytest>=8", "secret-thing-lib"]',
+  ].join("\n");
+  assert.deepEqual(tools(["pyproject.toml"], [{ path: "pyproject.toml", text }]), ["Postgres", "SQLAlchemy", "pytest"]);
+});
+
+test("repoTools reads requirements lines and ignores comments", () => {
+  const text = "# pytest is run by hand\nbeautifulsoup4==4.12\nRedis==5\nsecret-thing-lib\n";
+  assert.deepEqual(tools(["requirements.txt"], [{ path: "requirements.txt", text }]), ["Beautiful Soup", "Redis"]);
+});
+
+test("repoTools cuts each line at # before reading words", () => {
+  const py = 'dependencies = [\n#  "pytest>=8",\n]\n';
+  assert.deepEqual(tools(["pyproject.toml"], [{ path: "pyproject.toml", text: py }]), []);
+  const req = 'fastapi  # "pytest"\n';
+  assert.deepEqual(tools(["requirements.txt"], [{ path: "requirements.txt", text: req }]), ["FastAPI"]);
+});
+
+test("repoTools reads Cargo.toml dependencies", () => {
+  const text = '[package]\nname = "secret-thing"\n\n[dependencies]\ntauri = { version = "1" }\nrusqlite = "0.31"\n';
+  assert.deepEqual(tools(["src-tauri/Cargo.toml"], [{ path: "src-tauri/Cargo.toml", text }]), ["SQLite", "Tauri"]);
+});
+
+test("repoTools finds Docker, GitHub Actions and Caddy from file names", () => {
+  assert.deepEqual(tools(["Dockerfile.dev", "deploy/compose.yaml", ".github/workflows/", "deploy/Caddyfile"]), ["Caddy", "Docker", "GitHub Actions"]);
+  assert.deepEqual(tools(["deploy/compose.yaml"]), ["Docker"]);
+  assert.deepEqual(tools([".github", "workflows/"]), []);
+  assert.deepEqual(tools([".github/workflows"]), []);
+});
+
+test("repoTools skips a package.json that does not parse, silently", (t) => {
+  const log = t.mock.method(console, "log");
+  const err = t.mock.method(console, "error");
+  assert.deepEqual(tools(["package.json"], [{ path: "package.json", text: '{"dependencies":' }]), []);
+  assert.equal(log.mock.callCount() + err.mock.callCount(), 0);
+});
+
+test("repoTools never matches prototype keys", () => {
+  const text = '{"dependencies":{"__proto__":"1","constructor":"1","toString":"1"}}';
+  assert.deepEqual(tools(["package.json"], [{ path: "package.json", text }]), []);
+  const req = "__proto__\nconstructor\ntoString\n";
+  assert.deepEqual(tools(["requirements.txt"], [{ path: "requirements.txt", text: req }]), []);
+});
+
+test("tool allowlist is well formed", () => {
+  const group = new Map();
+  for (const [key, [name, g]] of Object.entries(TOOLS)) {
+    assert.match(key, /^(npm|pypi|cargo|marker):/);
+    assert.ok(GROUPS.includes(g), key);
+    assert.match(name, /^[A-Za-z0-9 .+-]{1,30}$/);
+    assert.equal(group.get(name) ?? g, g, name);
+    group.set(name, g);
+    if (key.startsWith("pypi:")) assert.equal(key, `pypi:${key.slice(5).toLowerCase().replace(/[-_.]+/g, "-")}`);
+  }
+  assert.equal(group.size, 27);
+  assert.deepEqual(GROUPS, ["Front end", "Back end", "Data", "Testing", "Build and deploy"]);
 });
