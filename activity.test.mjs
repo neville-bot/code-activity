@@ -729,7 +729,7 @@ test("fetchData throws a fixed message when the reply is not JSON", async () => 
     throw new SyntaxError('Unexpected token \'<\', "<html>secret-thing"... is not valid JSON');
   });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
-    assert.equal(e.message, "GitHub API returned non-JSON");
+    assert.equal(e.message, "GitHub API returned non-JSON (id)");
     return true;
   });
 });
@@ -751,6 +751,62 @@ test("fetchData throws on partial data with errors", async () => {
   });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
     assert.match(e.message, /NOT_FOUND/);
+    assert.ok(!e.message.includes("secret-thing"));
+    return true;
+  });
+});
+
+// Wraps a fake: call i (0-based) answers with statuses[i] when set, else passes through.
+function withStatuses({ fn, calls }, statuses) {
+  let i = 0;
+  const wrapped = async (url, init) => {
+    const status = statuses[i++];
+    if (status === undefined) return fn(url, init);
+    calls.push({ url, init, body: JSON.parse(init.body) });
+    return { ok: false, status, json: async () => ({ message: "secret-thing" }) };
+  };
+  return { fn: wrapped, calls };
+}
+
+test("fetchData retries a 502, 503 or 504 once with the same body", async () => {
+  for (const status of [502, 503, 504]) {
+    const { fn, calls } = withStatuses(stubFetch(), [undefined, status]);
+    const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0);
+    assert.deepEqual(data, response([plainRepo()]));
+    assert.equal(calls.length, 3);
+    assert.equal(calls[1].body.query, QUERY);
+    assert.equal(calls[2].init.body, calls[1].init.body);
+  }
+});
+
+test("fetchData does not retry other statuses and names the step", async () => {
+  const { fn, calls } = withStatuses(stubFetch(), [undefined, 401]);
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
+    assert.equal(e.message, "GitHub API HTTP 401 (repos)");
+    return true;
+  });
+  assert.equal(calls.length, 2);
+});
+
+test("fetchData fails after a second gateway error, with no more requests", async () => {
+  const { fn, calls } = withStatuses(stubFetch(), [undefined, 502, 502]);
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
+    assert.equal(e.message, "GitHub API HTTP 502 (repos)");
+    return true;
+  });
+  assert.equal(calls.length, 3);
+});
+
+test("fetchData errors name the id and files steps", async () => {
+  const first = withStatuses(stubFetch(), [500]);
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", first.fn, [], 0), (e) => {
+    assert.equal(e.message, "GitHub API HTTP 500 (id)");
+    return true;
+  });
+  const errors = [{ type: "NOT_FOUND", message: "Could not resolve secret-thing" }];
+  const { fn } = replies(idReply, { data: response([withTree("alpha", ["package.json"])]) }, { errors });
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
+    assert.ok(e.message.endsWith(" (files 1)"), e.message);
     assert.ok(!e.message.includes("secret-thing"));
     return true;
   });
@@ -949,7 +1005,7 @@ test("run end to end publishes tools", async () => {
 test("run leaves the existing file untouched when the fetch fails", async () => {
   const dir = tempDir();
   fs.writeFileSync(file(dir), "last good\n");
-  await assert.rejects(run({ token: "tok", projects, dir, today: "2026-12-04", fetchFn: serve(null, 502) }), /502/);
+  await assert.rejects(run({ token: "tok", projects, dir, today: "2026-12-04", fetchFn: serve(null, 500) }), /500/);
   assert.equal(fs.readFileSync(file(dir), "utf8"), "last good\n");
 });
 

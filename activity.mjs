@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const BASIS ="Each project's current language mix, weighted by its commits in the last 90 days.";
@@ -343,35 +344,40 @@ export const QUERY = `query ($me: ID!, $start: GitTimestamp!, $recent: GitTimest
 
 // Two requests: the account node ID (needed by the author filter, never stored), then QUERY;
 // a third reads the dependency files found, if any.
-// ponytail: no retry; a failed night keeps the last good file and the next run retries.
-// Add one retry if failures show up in practice.
-export async function fetchData(token, since, today, fetchFn, exclude = []) {
+// One retry after a fixed wait on a 502/503/504; every error names its step, never a repo.
+export async function fetchData(token, since, today, fetchFn, exclude = [], retryMs = 3000) {
   // Printable non-space ASCII only; undici would quote a bad header value in its error.
   if (typeof token !== "string" || !/^[\x21-\x7E]+$/.test(token)) throw new Error("ACTIVITY_TOKEN has invalid characters");
-  const post = async (query, variables) => {
-    const res = await fetchFn("https://api.github.com/graphql", {
-      method: "POST",
-      headers: { authorization: `bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify(variables ? { query, variables } : { query }),
-    });
+  const post = async (query, variables, step) => {
+    const send = () =>
+      fetchFn("https://api.github.com/graphql", {
+        method: "POST",
+        headers: { authorization: `bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(variables ? { query, variables } : { query }),
+      });
+    let res = await send();
+    if ([502, 503, 504].includes(res.status)) {
+      await setTimeout(retryMs);
+      res = await send();
+    }
     // Status and error types only: bodies and error messages can quote private repo names.
-    if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`GitHub API HTTP ${res.status} (${step})`);
     let body;
     try {
       body = await res.json();
     } catch {
-      throw new Error("GitHub API returned non-JSON"); // the parse error quotes the body
+      throw new Error(`GitHub API returned non-JSON (${step})`); // the parse error quotes the body
     }
     // Any error fails the run, even with partial data.
     if (body.errors?.length) {
-      throw new Error(`GitHub API errors: ${body.errors.map((e) => e.type ?? e.extensions?.code ?? "UNKNOWN").join(", ")}`);
+      throw new Error(`GitHub API errors: ${body.errors.map((e) => e.type ?? e.extensions?.code ?? "UNKNOWN").join(", ")} (${step})`);
     }
     return body.data;
   };
-  const me = (await post("query { viewer { id } }")).viewer.id;
+  const me = (await post("query { viewer { id } }", undefined, "id")).viewer.id;
   const ago = new Date(Date.parse(`${today}T00:00:00Z`) - 90 * 86400000).toISOString().slice(0, 10);
   const recent = ago > since ? ago : since; // YYYY-MM-DD compares as text
-  const data = await post(QUERY, { me, start: `${since}T00:00:00Z`, recent: `${recent}T00:00:00Z` });
+  const data = await post(QUERY, { me, start: `${since}T00:00:00Z`, recent: `${recent}T00:00:00Z` }, "repos");
 
   const files = data.viewer.repositories.nodes
     .filter((n) => counts(n, exclude))
@@ -383,7 +389,7 @@ export async function fetchData(token, since, today, fetchFn, exclude = []) {
   const decls = files.map((_, i) => `$r${i}: ID!, $e${i}: String!`).join(", ");
   const fields = files.map((_, i) => `f${i}: node(id: $r${i}) { ... on Repository { object(expression: $e${i}) { ... on Blob { text isTruncated } } } }`);
   const variables = Object.fromEntries(files.flatMap(({ n, path }, i) => [[`r${i}`, n.id], [`e${i}`, `HEAD:${path}`]]));
-  const blobs = await post(`query (${decls}) {\n  ${fields.join("\n  ")}\n}`, variables);
+  const blobs = await post(`query (${decls}) {\n  ${fields.join("\n  ")}\n}`, variables, "files 1");
   files.forEach(({ n, path }, i) => {
     const o = blobs?.[`f${i}`]?.object;
     if (typeof o?.text === "string" && o.isTruncated !== true) (n.manifests ??= []).push({ path, text: o.text });
