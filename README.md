@@ -34,7 +34,7 @@ Commit messages, file names, branch names, the name of any private repo, the nam
 
 `activity.json` holds no times. This repo's own git history shows the date and time of each commit made to this repo (the nightly job's and mine), and nothing about work in other repos.
 
-The job log is public too. On success the script prints `activity.json updated` or `activity.json unchanged` and one totals line. On failure it prints a short reason, such as an HTTP status or a GraphQL error type, and never the token, the project map or an error message from GitHub.
+The job log is public too. On success the script prints `activity.json updated` or `activity.json unchanged` and one totals line. On failure it prints a short reason, such as an HTTP status or a GraphQL error type, and the step, and never the token, the project map or an error message from GitHub.
 
 ## How repos are counted
 
@@ -86,7 +86,7 @@ When the token expires, GitHub answers with HTTP 401, the script exits with an e
 gh secret set ACTIVITY_TOKEN -R neville-bot/code-activity
 ```
 
-The job also fails, and keeps the last file, on any other HTTP error, any GraphQL error, a reply that is not JSON, a token with invalid characters, a missing or malformed project map, more than 100 repos, more than 100 dependency files, a repo from the project map missing from GitHub's answer, no repo passing the rules, or a file that breaks the rules above.
+The job also fails, and keeps the last file, on any other HTTP error, any GraphQL error, a reply that is not JSON, a reply whose repos do not match the ones asked for, a token with invalid characters, a missing or malformed project map, more than 100 repos, more than 100 dependency files, a repo from the project map missing from GitHub's answer, no repo passing the rules, or a file that breaks the rules above. A 502, 503 or 504 is retried once after a few seconds. Every error names the step that failed (`id`, `repos`, `counts N`, `trees N`, `files N`), never a repo.
 
 ## Running it locally
 
@@ -104,7 +104,7 @@ ACTIVITY_PROJECTS="$(jq -c . projects.private.json)" ACTIVITY_TOKEN=$(gh auth to
 
 A local run with the GitHub CLI's token sees every private repo, so its totals can differ from the job's. Do not commit a locally generated `activity.json`; the nightly job publishes it.
 
-A run makes three requests to GitHub: one for the account, one for the repos, their languages, commit counts and top two folder levels, and one for the dependency files found in counted repos (skipped when no counted repo has one, so two requests).
+A run makes many small requests to GitHub: one for the account, one listing the repos and their languages, then commit counts in requests of five repos, top two folder levels of counted repos in requests of five, and the dependency files found in counted repos in requests of five (skipped when there are none). With 11 repos that is about 11 requests.
 
 The file is only rewritten when something other than `generated` changed.
 
