@@ -996,6 +996,69 @@ test("the files request's GraphQL errors report types only", async () => {
   });
 });
 
+const isFiles = (c) => !["query { viewer { id } }", REPOS, COUNTS, TREES].includes(c.body.query);
+
+test("dependency files go in requests of 5 with alias numbers running on", async () => {
+  const pkg = (dep) => blob(`{"dependencies":{"${dep}":"1"}}`);
+  const files = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`f${i}`, pkg(`dep${i}`)]));
+  const nodes = [
+    withTree("alpha", ["package.json", "web/package.json", "api/package.json", "cli/package.json"]),
+    withTree("beta", ["package.json", "web/package.json"]),
+  ];
+  const { fn, calls } = github(nodes, { files });
+  const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  const sent = calls.filter(isFiles);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(Object.keys(sent[0].body.variables), ["r0", "e0", "r1", "e1", "r2", "e2", "r3", "e3", "r4", "e4"]);
+  assert.deepEqual(sent[1].body.variables, { r5: "R_beta", e5: "HEAD:web/package.json" });
+  for (let i = 0; i < 5; i++) assert.ok(sent[0].body.query.includes(`f${i}: node(id: $r${i})`));
+  assert.ok(sent[1].body.query.includes("f5: node(id: $r5)") && !sent[1].body.query.includes("$r0"));
+  const [a, b] = data.viewer.repositories.nodes;
+  assert.deepEqual(a.manifests.map((m) => m.text), [0, 1, 2, 3].map((i) => files[`f${i}`].object.text));
+  assert.deepEqual(b.manifests, [
+    { path: "package.json", text: files.f4.object.text },
+    { path: "web/package.json", text: files.f5.object.text },
+  ]);
+});
+
+test("5 dependency files make one files request", async () => {
+  const paths = ["package.json", "a/package.json", "b/package.json", "c/package.json", "d/package.json"];
+  const { fn, calls } = github([withTree("alpha", paths)]);
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(calls.filter(isFiles).length, 1);
+  assert.equal(calls.length, 5);
+});
+
+test("a whole run never puts a name, path or id in query text", async () => {
+  const nodes = [
+    withTree("secret-thing", ["web/package.json", "api/pyproject.toml"]),
+    repo("old-practice", { mine: 0, tree: tree(["package.json"]) }),
+    withTree("alpha", ["README.md"]),
+  ];
+  const { fn, calls } = github(nodes);
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(calls.filter(isFiles).length, 1);
+  for (const { body } of calls) {
+    for (const word of ["secret-thing", "old-practice", "package.json", "pyproject", "R_", "HEAD:"]) {
+      assert.ok(!body.query.includes(word), word);
+    }
+  }
+  const vars = JSON.stringify(calls.map((c) => c.body.variables ?? {}));
+  for (const n of nodes) assert.ok(vars.includes(n.id));
+  assert.ok(vars.includes('"HEAD:web/package.json"') && vars.includes('"HEAD:api/pyproject.toml"'));
+});
+
+test("GraphQL errors on the second files request name files 2", async () => {
+  const errors = [{ type: "NOT_FOUND", message: "Could not resolve secret-thing" }];
+  const paths = ["package.json", "a/package.json", "b/package.json", "c/package.json", "d/package.json", "e/package.json"];
+  const { fn, calls } = github([withTree("secret-thing", paths)], { override: { 5: { errors } } });
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
+    assert.equal(e.message, "GitHub API errors: NOT_FOUND (files 2)");
+    return true;
+  });
+  assert.equal(calls.length, 6);
+});
+
 // Runs the script itself; the preload replaces fetch so the child stays offline.
 const script = fileURLToPath(new URL("./activity.mjs", import.meta.url));
 function entry(extraEnv = {}) {

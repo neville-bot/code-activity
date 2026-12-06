@@ -430,17 +430,20 @@ export async function fetchData(token, since, today, fetchFn, exclude = [], retr
   const files = counted
     .flatMap((n) => manifestPaths(n.defaultBranchRef.target?.tree).map((path) => ({ n, path })));
   if (files.length === 0) return data;
-  // ponytail: 100-file cap keeps the third request one page; split it if a real run passes 100.
+  // ponytail: 100-file cap (at most 20 files requests); raise it if a real run passes 100.
   if (files.length > 100) throw new Error(`too many dependency files: ${files.length}`);
-  // Names and paths go in variables only, never in the query text.
-  const decls = files.map((_, i) => `$r${i}: ID!, $e${i}: String!`).join(", ");
-  const fields = files.map((_, i) => `f${i}: node(id: $r${i}) { ... on Repository { object(expression: $e${i}) { ... on Blob { text isTruncated } } } }`);
-  const variables = Object.fromEntries(files.flatMap(({ n, path }, i) => [[`r${i}`, n.id], [`e${i}`, `HEAD:${path}`]]));
-  const blobs = await post(`query (${decls}) {\n  ${fields.join("\n  ")}\n}`, variables, "files 1");
-  files.forEach(({ n, path }, i) => {
-    const o = blobs?.[`f${i}`]?.object;
-    if (typeof o?.text === "string" && o.isTruncated !== true) (n.manifests ??= []).push({ path, text: o.text });
-  });
+  // Names and paths go in variables only, never in the query text. Alias numbers run on across requests.
+  for (let k = 0; k * BATCH < files.length; k++) {
+    const nums = files.slice(k * BATCH, (k + 1) * BATCH).map((_, j) => k * BATCH + j);
+    const decls = nums.map((i) => `$r${i}: ID!, $e${i}: String!`).join(", ");
+    const fields = nums.map((i) => `f${i}: node(id: $r${i}) { ... on Repository { object(expression: $e${i}) { ... on Blob { text isTruncated } } } }`);
+    const variables = Object.fromEntries(nums.flatMap((i) => [[`r${i}`, files[i].n.id], [`e${i}`, `HEAD:${files[i].path}`]]));
+    const blobs = await post(`query (${decls}) {\n  ${fields.join("\n  ")}\n}`, variables, `files ${k + 1}`);
+    for (const i of nums) {
+      const o = blobs?.[`f${i}`]?.object;
+      if (typeof o?.text === "string" && o.isTruncated !== true) (files[i].n.manifests ??= []).push({ path: files[i].path, text: o.text });
+    }
+  }
   return data;
 }
 
