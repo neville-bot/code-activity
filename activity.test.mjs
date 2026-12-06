@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { checkContract, fetchData, GROUPS, manifestPaths, PLACEHOLDER, QUERY, repoTools, run, summarize, TOOLS } from "./activity.mjs";
+import { checkContract, fetchData, GROUPS, manifestPaths, PLACEHOLDER, REPOS, COUNTS, TREES, repoTools, run, summarize, TOOLS } from "./activity.mjs";
 
 globalThis.fetch = () => {
   throw new Error("network in test");
@@ -24,6 +24,7 @@ function repo(name, opts = {}) {
     manifests,
   } = opts;
   return {
+    id: `R_${name}`,
     name,
     isPrivate,
     languages: {
@@ -638,51 +639,168 @@ test("contract accepts an empty tools list", () => {
   assert.doesNotThrow(() => checkContract(out, config, data));
 });
 
-// Records calls; answers the id request, then the main query (or a forced failure).
-// The repo's tree holds no dependency file, so no third request is made.
-const plainRepo = () => repo("alpha", { tree: tree(["README.md", "src/"]) });
-function stubFetch({ status = 200, errors } = {}) {
+// An offline GitHub: answers each request by its query text, not by order.
+// statuses[i] sets call i's HTTP status (default 200); override[i] replaces call i's reply body.
+function github(nodes, { files = {}, statuses = [], override = {} } = {}) {
   const calls = [];
+  const byId = (id) => nodes.find((n) => n.id === id);
+  const answer = ({ query, variables }) => {
+    if (query === "query { viewer { id } }") return { viewer: { id: "ME" } };
+    if (query === REPOS) return response(nodes.map(({ defaultBranchRef, manifests, ...n }) => n));
+    if (query === COUNTS) {
+      return {
+        nodes: variables.ids.map((id) => {
+          const t = byId(id).defaultBranchRef?.target;
+          return { id, defaultBranchRef: t ? { target: { all: t.all, mine: t.mine, recent: t.recent } } : null };
+        }),
+      };
+    }
+    if (query === TREES) {
+      return {
+        nodes: variables.ids.map((id) => {
+          const t = byId(id).defaultBranchRef?.target;
+          return { id, defaultBranchRef: { target: t?.tree ? { tree: t.tree } : {} } };
+        }),
+      };
+    }
+    const keys = Object.keys(variables).filter((k) => k.startsWith("r"));
+    return Object.fromEntries(keys.map((k) => [`f${k.slice(1)}`, files[`f${k.slice(1)}`] ?? { object: null }]));
+  };
   const fn = async (url, init) => {
-    calls.push({ url, init, body: JSON.parse(init.body) });
-    const first = calls.length === 1;
-    return {
-      ok: status >= 200 && status < 300,
-      status,
-      json: async () =>
-        errors ? { errors } : { data: first ? { viewer: { id: "ME" } } : response([plainRepo()]) },
-    };
+    const i = calls.length;
+    const body = JSON.parse(init.body);
+    calls.push({ url, init, body });
+    const status = statuses[i] ?? 200;
+    const reply = i in override ? override[i] : status === 200 ? { data: answer(body) } : { message: "secret-thing" };
+    return { ok: status >= 200 && status < 300, status, json: async () => structuredClone(reply) };
   };
   return { fn, calls };
 }
 
-test("fetchData posts twice when no repo has a manifest", async () => {
-  const { fn, calls } = stubFetch();
+const of = (calls, query) => calls.filter((c) => c.body.query === query);
+
+// The repo's tree holds no dependency file, so no files request is made.
+const plainRepo = () => repo("alpha", { tree: tree(["README.md", "src/"]) });
+
+test("fetchData posts id, repos, counts and trees when no repo has a manifest", async () => {
+  const { fn, calls } = github([plainRepo()]);
   const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
   for (const c of calls) {
     assert.equal(c.url, "https://api.github.com/graphql");
     assert.equal(c.init.method, "POST");
     assert.equal(c.init.headers.authorization, "bearer tok-123");
     assert.equal(c.init.headers["content-type"], "application/json");
   }
-  assert.equal(calls[0].body.query, "query { viewer { id } }");
-  assert.equal(calls[1].body.query, QUERY);
+  assert.deepEqual(
+    calls.map((c) => c.body.query),
+    ["query { viewer { id } }", REPOS, COUNTS, TREES],
+  );
+  assert.equal(calls[1].body.variables, undefined);
+  assert.deepEqual(calls[3].body.variables, { ids: ["R_alpha"] });
   assert.deepEqual(data, response([plainRepo()]));
 });
 
-test("fetchData sends the account id, the start date and the 90-day date as variables", async () => {
-  const { fn, calls } = stubFetch();
+test("fetchData sends the ids, the account id, the start date and the 90-day date to counts", async () => {
+  const { fn, calls } = github([plainRepo()]);
   await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
-  assert.deepEqual(calls[1].body.variables, {
+  assert.deepEqual(calls[2].body.variables, {
+    ids: ["R_alpha"],
     me: "ME",
     start: "2025-09-01T00:00:00Z",
     recent: "2026-09-04T00:00:00Z",
   });
 });
 
+const many = (n, opts) => Array.from({ length: n }, (_, i) => repo(`repo-${i}`, typeof opts === "function" ? opts(i) : opts));
+
+test("fetchData asks for counts and trees in batches of 5", async () => {
+  const cases = [
+    [many(1), 4],
+    [many(5), 4],
+    [many(6), 6],
+    [many(11), 8],
+    [many(11, (i) => (i === 7 ? {} : { mine: 0 })), 6],
+    [many(11, { mine: 0 }), 5],
+  ];
+  for (const [nodes, expected] of cases) {
+    const { fn, calls } = github(nodes);
+    await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+    assert.equal(calls.length, expected, `${nodes.length} repos`);
+  }
+  const { fn, calls } = github(many(11, { mine: 0 }));
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(of(calls, TREES).length, 0);
+});
+
+test("counts cover every listed repo in order; trees only the counted ones; at most 5 ids each", async () => {
+  const nodes = [
+    repo("alpha"),
+    repo("secret-thing"),
+    repo("old-practice", { mine: 0 }),
+    repo("beta", { languages: {} }),
+    repo("gamma", { noBranch: true }),
+    ...many(7),
+  ];
+  const { fn, calls } = github(nodes);
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn, ["secret-thing"]);
+  const ids = (q) => of(calls, q).map((c) => c.body.variables.ids);
+  for (const list of [...ids(COUNTS), ...ids(TREES)]) assert.ok(list.length >= 1 && list.length <= 5);
+  assert.deepEqual(ids(COUNTS).flat(), nodes.map((n) => n.id));
+  assert.deepEqual(ids(TREES).flat(), ["R_alpha", ...many(7).map((n) => n.id)]);
+});
+
+test("a counts answer out of order or too short fails closed without an id", async () => {
+  const nodes = [repo("alpha"), repo("secret-thing")];
+  const counts = (n) => ({ id: n.id, defaultBranchRef: n.defaultBranchRef });
+  for (const list of [[counts(nodes[1]), counts(nodes[0])], [counts(nodes[0])]]) {
+    const { fn, calls } = github(nodes, { override: { 2: { data: { nodes: list } } } });
+    await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
+      assert.equal(e.message, "GitHub API returned an unexpected answer (counts 1)");
+      assert.ok(!e.message.includes("R_"));
+      return true;
+    });
+    assert.equal(calls.length, 3);
+  }
+});
+
+test("a gateway error is retried per batch and names the batch", async () => {
+  const ok = github(many(6), { statuses: [200, 200, 200, 502] });
+  await fetchData("tok-123", "2025-09-01", "2026-12-03", ok.fn, [], 0);
+  assert.equal(of(ok.calls, COUNTS).length, 3);
+  assert.equal(ok.calls[4].init.body, ok.calls[3].init.body);
+  const { fn, calls } = github(many(1), { statuses: [200, 200, 200, 502, 502] });
+  await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
+    assert.equal(e.message, "GitHub API HTTP 502 (trees 1)");
+    return true;
+  });
+  assert.equal(calls.length, 5);
+});
+
+test("same data in, same data out: fetchData rebuilds the one-request shape", async () => {
+  const t = (paths) => tree(paths);
+  const fixtures = [
+    repo("alpha", { languages: { JavaScript: 900, CSS: 100 }, recent: 3, tree: t(["Dockerfile", "src/"]) }),
+    repo("beta", { all: 7, mine: 6, recent: 0, tree: t([".github/workflows/"]) }),
+    repo("gamma", { languages: { Go: 1000 }, tree: t(["deploy/Caddyfile"]) }),
+    repo("secret-thing", { languages: { Rust: 500 }, tree: t(["README.md"]) }),
+    repo("old-practice", { all: 0, mine: 0, recent: 0, tree: t(["Dockerfile"]) }),
+    repo("copied-oss", { all: 138, mine: 2, recent: 2, tree: t(["Dockerfile"]) }),
+    repo("delta", { noBranch: true }),
+  ];
+  const { fn } = github(fixtures);
+  const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  // Trees are read for counted repos only, as manifests always were.
+  const expected = response(fixtures);
+  for (const n of expected.viewer.repositories.nodes) {
+    if (["old-practice", "copied-oss"].includes(n.name)) delete n.defaultBranchRef.target.tree;
+  }
+  assert.deepEqual(data, expected);
+  assert.deepEqual(summarize(data, config, "2026-12-03"), summarize(response(fixtures), config, "2026-12-03"));
+});
+
 test("fetchData throws with only the HTTP status on a non-2xx response", async () => {
-  const { fn } = stubFetch({ status: 401 });
+  const { fn } = github([plainRepo()], { statuses: [401] });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
     assert.match(e.message, /401/);
     assert.ok(!e.message.includes("tok-123"));
@@ -691,7 +809,7 @@ test("fetchData throws with only the HTTP status on a non-2xx response", async (
 });
 
 test("fetchData throws with only the error types when GraphQL returns errors", async () => {
-  const { fn } = stubFetch({ errors: [{ type: "NOT_FOUND", message: "Could not resolve secret-thing" }] });
+  const { fn } = github([plainRepo()], { override: { 0: { errors: [{ type: "NOT_FOUND", message: "Could not resolve secret-thing" }] } } });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
     assert.match(e.message, /NOT_FOUND/);
     assert.ok(!e.message.includes("secret-thing"));
@@ -700,7 +818,7 @@ test("fetchData throws with only the error types when GraphQL returns errors", a
   });
 });
 
-// Answers each call with the next reply in the list.
+// Answers each call with the next reply in the list (early failures on the id or repos step).
 function replies(...list) {
   const calls = [];
   const fn = async (url, init) => {
@@ -714,7 +832,7 @@ const idReply = { data: { viewer: { id: "ME" } } };
 
 test("fetchData rejects a token with invalid characters without echoing it", async () => {
   for (const token of ["FAKE_tok\nen_abc", "FAKE tok"]) {
-    const { fn, calls } = stubFetch();
+    const { fn, calls } = github([plainRepo()]);
     await assert.rejects(fetchData(token, "2025-09-01", "2026-12-03", fn), (e) => {
       assert.equal(e.message, "ACTIVITY_TOKEN has invalid characters");
       assert.ok(!e.message.includes("FAKE_tok") && !e.message.includes("en_abc"));
@@ -756,31 +874,19 @@ test("fetchData throws on partial data with errors", async () => {
   });
 });
 
-// Wraps a fake: call i (0-based) answers with statuses[i] when set, else passes through.
-function withStatuses({ fn, calls }, statuses) {
-  let i = 0;
-  const wrapped = async (url, init) => {
-    const status = statuses[i++];
-    if (status === undefined) return fn(url, init);
-    calls.push({ url, init, body: JSON.parse(init.body) });
-    return { ok: false, status, json: async () => ({ message: "secret-thing" }) };
-  };
-  return { fn: wrapped, calls };
-}
-
 test("fetchData retries a 502, 503 or 504 once with the same body", async () => {
   for (const status of [502, 503, 504]) {
-    const { fn, calls } = withStatuses(stubFetch(), [undefined, status]);
+    const { fn, calls } = github([plainRepo()], { statuses: [200, status] });
     const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0);
     assert.deepEqual(data, response([plainRepo()]));
-    assert.equal(calls.length, 3);
-    assert.equal(calls[1].body.query, QUERY);
+    assert.equal(calls.length, 5);
+    assert.equal(calls[1].body.query, REPOS);
     assert.equal(calls[2].init.body, calls[1].init.body);
   }
 });
 
 test("fetchData does not retry other statuses and names the step", async () => {
-  const { fn, calls } = withStatuses(stubFetch(), [undefined, 401]);
+  const { fn, calls } = github([plainRepo()], { statuses: [200, 401] });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
     assert.equal(e.message, "GitHub API HTTP 401 (repos)");
     return true;
@@ -789,7 +895,7 @@ test("fetchData does not retry other statuses and names the step", async () => {
 });
 
 test("fetchData fails after a second gateway error, with no more requests", async () => {
-  const { fn, calls } = withStatuses(stubFetch(), [undefined, 502, 502]);
+  const { fn, calls } = github([plainRepo()], { statuses: [200, 502, 502] });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
     assert.equal(e.message, "GitHub API HTTP 502 (repos)");
     return true;
@@ -798,13 +904,13 @@ test("fetchData fails after a second gateway error, with no more requests", asyn
 });
 
 test("fetchData errors name the id and files steps", async () => {
-  const first = withStatuses(stubFetch(), [500]);
+  const first = github([plainRepo()], { statuses: [500] });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", first.fn, [], 0), (e) => {
     assert.equal(e.message, "GitHub API HTTP 500 (id)");
     return true;
   });
   const errors = [{ type: "NOT_FOUND", message: "Could not resolve secret-thing" }];
-  const { fn } = replies(idReply, { data: response([withTree("alpha", ["package.json"])]) }, { errors });
+  const { fn } = github([withTree("alpha", ["package.json"])], { override: { 4: { errors } } });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn, [], 0), (e) => {
     assert.ok(e.message.endsWith(" (files 1)"), e.message);
     assert.ok(!e.message.includes("secret-thing"));
@@ -813,74 +919,76 @@ test("fetchData errors name the id and files steps", async () => {
 });
 
 test("fetchData starts the 90-day window no earlier than since", async () => {
-  const { fn, calls } = replies(idReply, { data: response([repo("alpha")]) });
+  const { fn, calls } = github([repo("alpha")]);
   await fetchData("tok-123", "2026-11-01", "2026-12-03", fn);
-  assert.equal(calls[1].body.variables.recent, "2026-11-01T00:00:00Z");
+  assert.equal(calls[2].body.query, COUNTS);
+  assert.equal(calls[2].body.variables.recent, "2026-11-01T00:00:00Z");
 });
 
-// A repo node with a node id and a tree listing.
-const withTree = (name, paths) => ({ ...repo(name, { tree: tree(paths) }), id: `R_${name}` });
+// A repo node with a tree listing.
+const withTree = (name, paths) => repo(name, { tree: tree(paths) });
 // One aliased answer of the manifest query: fN is the repository node itself.
 const blob = (text, isTruncated = false) => ({ object: { text, isTruncated } });
 
-test("fetchData posts three times when a repo has a manifest", async () => {
+test("fetchData posts a files request when a repo has a manifest", async () => {
   const text = '{"dependencies":{"react":"1"}}';
-  const { fn, calls } = replies(idReply, { data: response([withTree("secret-thing", ["web/package.json"])]) }, { data: { f0: blob(text) } });
+  const { fn, calls } = github([withTree("secret-thing", ["web/package.json"])], { files: { f0: blob(text) } });
   const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
-  assert.equal(calls.length, 3);
-  const { query, variables } = calls[2].body;
+  assert.equal(calls.length, 5);
+  const { query, variables } = calls[4].body;
   assert.ok(query.includes("node(id: $r0)") && query.includes("object(expression: $e0)"));
   assert.ok(!query.includes("secret-thing") && !query.includes("package.json"));
   assert.deepEqual(variables, { r0: "R_secret-thing", e0: "HEAD:web/package.json" });
   assert.deepEqual(data.viewer.repositories.nodes[0].manifests, [{ path: "web/package.json", text }]);
 });
 
-test("an excluded repo's manifests are not requested", async () => {
-  const main = response([withTree("secret-thing", ["package.json"]), withTree("alpha", ["README.md"])]);
-  const { fn, calls } = replies(idReply, { data: main });
+test("an excluded repo's tree and manifests are not requested", async () => {
+  const { fn, calls } = github([withTree("secret-thing", ["package.json"]), withTree("alpha", ["README.md"])]);
   await fetchData("tok-123", "2025-09-01", "2026-12-03", fn, ["secret-thing"]);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[3].body.variables.ids, ["R_alpha"]);
 });
 
-test("an uncounted repo's manifests are not requested", async () => {
+test("an uncounted repo's tree and manifests are not requested", async () => {
   const uncounted = [
-    { ...repo("secret-thing", { mine: 0, tree: tree(["package.json"]) }), id: "R_secret-thing" },
-    { ...repo("old-practice", { mine: 4, all: 10, tree: tree(["package.json"]) }), id: "R_old-practice" },
-    { ...repo("beta", { languages: {}, tree: tree(["package.json"]) }), id: "R_beta" },
+    repo("secret-thing", { mine: 0, tree: tree(["package.json"]) }),
+    repo("old-practice", { mine: 4, all: 10, tree: tree(["package.json"]) }),
+    repo("beta", { languages: {}, tree: tree(["package.json"]) }),
   ];
-  const { fn, calls } = replies(idReply, { data: response([...uncounted, withTree("alpha", ["README.md"])]) });
+  const { fn, calls } = github([...uncounted, withTree("alpha", ["README.md"])]);
   await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
+  assert.deepEqual(calls[3].body.variables.ids, ["R_alpha"]);
 });
 
-test("a repo without a default branch is not read for manifests", async () => {
-  const { fn, calls } = replies(idReply, { data: response([{ ...repo("alpha", { noBranch: true }), id: "R_alpha" }]) });
-  await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
-  assert.equal(calls.length, 2);
+test("a repo without a default branch is not read for a tree or manifests", async () => {
+  const { fn, calls } = github([repo("alpha", { noBranch: true })]);
+  const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
+  assert.equal(calls.length, 3);
+  assert.equal(data.viewer.repositories.nodes[0].defaultBranchRef, null);
 });
 
 test("a truncated or non-text blob is skipped", async () => {
-  const main = response([withTree("alpha", ["package.json", "web/package.json", "api/pyproject.toml"])]);
-  const third = { data: { f0: blob("{}", true), f1: { object: null }, f2: { object: {} } } };
-  const { fn, calls } = replies(idReply, { data: main }, third);
+  const files = { f0: blob("{}", true), f1: { object: null }, f2: { object: {} } };
+  const { fn, calls } = github([withTree("alpha", ["package.json", "web/package.json", "api/pyproject.toml"])], { files });
   const data = await fetchData("tok-123", "2025-09-01", "2026-12-03", fn);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 5);
   assert.equal(data.viewer.repositories.nodes[0].manifests, undefined);
 });
 
 test("more than 100 manifest files fails with only the count", async () => {
   const paths = Array.from({ length: 101 }, (_, i) => `secret-thing-${i}/package.json`);
-  const { fn, calls } = replies(idReply, { data: response([withTree("alpha", paths)]) });
+  const { fn, calls } = github([withTree("alpha", paths)]);
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
     assert.match(e.message, /^too many dependency files: \d+$/);
     return true;
   });
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 4);
 });
 
-test("the third request's GraphQL errors report types only", async () => {
+test("the files request's GraphQL errors report types only", async () => {
   const errors = [{ type: "NOT_FOUND", message: "Could not resolve secret-thing" }];
-  const { fn } = replies(idReply, { data: response([withTree("alpha", ["package.json"])]) }, { errors });
+  const { fn } = github([withTree("alpha", ["package.json"])], { override: { 4: { errors } } });
   await assert.rejects(fetchData("tok-123", "2025-09-01", "2026-12-03", fn), (e) => {
     assert.match(e.message, /NOT_FOUND/);
     assert.ok(!e.message.includes("secret-thing"));
@@ -921,7 +1029,7 @@ test("entry rejects a token with invalid characters without printing it", () => 
 
 test("the query asks only for fields the summary uses", () => {
   for (const word of ["message", "committedDate", "authoredDate", "pushedAt", "oid", "refs(", "email"]) {
-    assert.ok(!QUERY.includes(word), word);
+    for (const query of [REPOS, COUNTS, TREES]) assert.ok(!query.includes(word), word);
   }
 });
 
@@ -940,16 +1048,10 @@ function tempDir() {
 // The private part of the test config, as ACTIVITY_PROJECTS text.
 const projects = JSON.stringify({ exclude: config.exclude, projects: config.projects });
 
-// Serves the id request, then `data`, then `files` (the manifest answer), in request order;
-// or fails every request with `status`.
-const serve = (data, status = 200, files) => {
-  const answers = [{ viewer: { id: "ME" } }, data, files];
-  let i = 0;
-  return async () => {
-    const answer = answers[i++];
-    return { ok: status === 200, status, json: async () => ({ data: answer }) };
-  };
-};
+// Serves the repos in `data` through the offline GitHub, with `files` as the manifest answers;
+// or fails the first request with `status`.
+const serve = (data, status = 200, files) =>
+  github(data ? data.viewer.repositories.nodes : [], { files, statuses: status === 200 ? [] : [status] }).fn;
 
 const file = (dir) => path.join(dir, "activity.json");
 
@@ -1033,7 +1135,7 @@ test("run fails with a fixed message when the private project map is missing or 
   for (const text of cases) {
     const dir = tempDir();
     fs.writeFileSync(file(dir), "last good\n");
-    const { fn, calls } = stubFetch();
+    const { fn, calls } = github(named());
     await assert.rejects(run({ token: "tok", projects: text, dir, today: "2026-12-04", fetchFn: fn }), (e) => {
       assert.equal(e.message, "ACTIVITY_PROJECTS is missing or malformed");
       assert.ok(!e.message.includes("secret-thing"));

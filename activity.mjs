@@ -318,7 +318,8 @@ export function checkContract(a, config, data) {
 }
 
 // Only what summarize reads; no messages, dates, emails or refs.
-export const QUERY = `query ($me: ID!, $start: GitTimestamp!, $recent: GitTimestamp!) {
+// Constant texts: ids travel in variables only, so no query can ever hold a name.
+export const REPOS = `query {
   viewer {
     repositories(ownerAffiliations: OWNER, isFork: false, isArchived: false, first: 100) {
       pageInfo { hasNextPage }
@@ -327,14 +328,21 @@ export const QUERY = `query ($me: ID!, $start: GitTimestamp!, $recent: GitTimest
         name
         isPrivate
         languages(first: 100) { edges { size node { name } } }
-        defaultBranchRef {
-          target {
-            ... on Commit {
-              all: history(since: $start) { totalCount }
-              mine: history(since: $start, author: {id: $me}) { totalCount }
-              recent: history(since: $recent, author: {id: $me}) { totalCount }
-              tree { entries { name type object { ... on Tree { entries { name type } } } } }
-            }
+      }
+    }
+  }
+}`;
+
+export const COUNTS = `query ($ids: [ID!]!, $me: ID!, $start: GitTimestamp!, $recent: GitTimestamp!) {
+  nodes(ids: $ids) {
+    ... on Repository {
+      id
+      defaultBranchRef {
+        target {
+          ... on Commit {
+            all: history(since: $start) { totalCount }
+            mine: history(since: $start, author: {id: $me}) { totalCount }
+            recent: history(since: $recent, author: {id: $me}) { totalCount }
           }
         }
       }
@@ -342,8 +350,26 @@ export const QUERY = `query ($me: ID!, $start: GitTimestamp!, $recent: GitTimest
   }
 }`;
 
-// Two requests: the account node ID (needed by the author filter, never stored), then QUERY;
-// a third reads the dependency files found, if any.
+export const TREES = `query ($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on Repository {
+      id
+      defaultBranchRef {
+        target {
+          ... on Commit {
+            tree { entries { name type object { ... on Tree { entries { name type } } } } }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+// ponytail: fixed batch of 5 (~half GitHub's 10 s timeout at ~1 s per repo); lower it if a counts step fails with 502/504.
+const BATCH = 5;
+
+// Requests: the account node ID (needed by the author filter, never stored), the repo list,
+// commit counts in batches, folder listings of counted repos in batches, then any dependency files.
 // One retry after a fixed wait on a 502/503/504; every error names its step, never a repo.
 export async function fetchData(token, since, today, fetchFn, exclude = [], retryMs = 3000) {
   // Printable non-space ASCII only; undici would quote a bad header value in its error.
@@ -377,10 +403,31 @@ export async function fetchData(token, since, today, fetchFn, exclude = [], retr
   const me = (await post("query { viewer { id } }", undefined, "id")).viewer.id;
   const ago = new Date(Date.parse(`${today}T00:00:00Z`) - 90 * 86400000).toISOString().slice(0, 10);
   const recent = ago > since ? ago : since; // YYYY-MM-DD compares as text
-  const data = await post(QUERY, { me, start: `${since}T00:00:00Z`, recent: `${recent}T00:00:00Z` }, "repos");
+  const data = await post(REPOS, undefined, "repos");
+  const listed = data.viewer.repositories.nodes;
 
-  const files = data.viewer.repositories.nodes
-    .filter((n) => counts(n, exclude))
+  // Posts `query` for each batch of nodes; answers must come back in the order asked, else fail closed.
+  const batched = async (query, nodes, step, vars, merge) => {
+    for (let k = 0; k * BATCH < nodes.length; k++) {
+      const batch = nodes.slice(k * BATCH, (k + 1) * BATCH);
+      const ids = batch.map((n) => n.id);
+      const label = `${step} ${k + 1}`;
+      const got = (await post(query, { ids, ...vars }, label))?.nodes;
+      if (!Array.isArray(got) || got.length !== ids.length || got.some((a, i) => a?.id !== ids[i])) {
+        throw new Error(`GitHub API returned an unexpected answer (${label})`);
+      }
+      batch.forEach((n, i) => merge(n, got[i]));
+    }
+  };
+  const dates = { me, start: `${since}T00:00:00Z`, recent: `${recent}T00:00:00Z` };
+  await batched(COUNTS, listed, "counts", dates, (n, a) => (n.defaultBranchRef = a.defaultBranchRef));
+  const counted = listed.filter((n) => counts(n, exclude));
+  await batched(TREES, counted, "trees", {}, (n, a) => {
+    const tree = a.defaultBranchRef?.target?.tree;
+    if (tree) n.defaultBranchRef.target.tree = tree;
+  });
+
+  const files = counted
     .flatMap((n) => manifestPaths(n.defaultBranchRef.target?.tree).map((path) => ({ n, path })));
   if (files.length === 0) return data;
   // ponytail: 100-file cap keeps the third request one page; split it if a real run passes 100.
