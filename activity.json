@@ -1,32 +1,28 @@
 {
   "schema": 1,
-  "generated": "2026-12-04",
+  "generated": "2026-12-08",
   "since": "2025-09-01",
   "totals": {
-    "projects": 10,
-    "commits": 2345,
-    "commits90d": 895
+    "projects": 11,
+    "commits": 2379,
+    "commits90d": 927
   },
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.577
+      "share": 0.575
     },
     {
       "name": "Python",
-      "share": 0.243
+      "share": 0.238
     },
     {
       "name": "TypeScript",
-      "share": 0.114
+      "share": 0.122
     },
     {
       "name": "Rust",
       "share": 0.018
-    },
-    {
-      "name": "Go",
-      "share": 0.012
     },
     {
       "name": "HTML",
@@ -37,12 +33,12 @@
       "share": 0.011
     },
     {
-      "name": "Shell",
-      "share": 0.01
+      "name": "Go",
+      "share": 0.011
     },
     {
       "name": "Other",
-      "share": 0.003
+      "share": 0.012
     }
   ],
   "languages90d": {
@@ -51,31 +47,31 @@
     "shares": [
       {
         "name": "JavaScript",
-        "share": 0.474
+        "share": 0.464
       },
       {
         "name": "TypeScript",
-        "share": 0.222
+        "share": 0.242
       },
       {
         "name": "Python",
-        "share": 0.195
+        "share": 0.189
       },
       {
         "name": "Go",
-        "share": 0.046
+        "share": 0.044
       },
       {
         "name": "HTML",
-        "share": 0.028
+        "share": 0.027
       },
       {
         "name": "CSS",
-        "share": 0.018
+        "share": 0.017
       },
       {
         "name": "Shell",
-        "share": 0.017
+        "share": 0.016
       },
       {
         "name": "Other",
@@ -88,13 +84,13 @@
       "kind": "Sports data",
       "projects": 3,
       "commits": 1900,
-      "commits90d": 608
+      "commits90d": 606
     },
     {
       "kind": "History maps and graphs",
       "projects": 2,
-      "commits": 287,
-      "commits90d": 287
+      "commits": 315,
+      "commits90d": 315
     },
     {
       "kind": "Small tools",
@@ -132,7 +128,7 @@
         }
       ],
       "commits": 1310,
-      "commits90d": 342
+      "commits90d": 340
     },
     {
       "name": "Sports data B",
@@ -172,23 +168,23 @@
       "languages": [
         {
           "name": "TypeScript",
-          "share": 0.807
+          "share": 0.816
         },
         {
           "name": "JavaScript",
-          "share": 0.12
+          "share": 0.117
         },
         {
           "name": "Shell",
-          "share": 0.055
+          "share": 0.05
         },
         {
           "name": "CSS",
-          "share": 0.018
+          "share": 0.016
         }
       ],
-      "commits": 238,
-      "commits90d": 238
+      "commits": 266,
+      "commits90d": 266
     },
     {
       "name": "Sports data C",
@@ -329,5 +325,131 @@
       "commits90d": 0
     }
   ],
-  "tools": []
+  "tools": [
+    {
+      "name": "React",
+      "group": "Front end",
+      "projects": 5
+    },
+    {
+      "name": "Vitest",
+      "group": "Testing",
+      "projects": 5
+    },
+    {
+      "name": "Vite",
+      "group": "Build and deploy",
+      "projects": 4
+    },
+    {
+      "name": "Docker",
+      "group": "Build and deploy",
+      "projects": 3
+    },
+    {
+      "name": "GitHub Actions",
+      "group": "Build and deploy",
+      "projects": 3
+    },
+    {
+      "name": "Postgres",
+      "group": "Data",
+      "projects": 3
+    },
+    {
+      "name": "pytest",
+      "group": "Testing",
+      "projects": 3
+    },
+    {
+      "name": "Beautiful Soup",
+      "group": "Data",
+      "projects": 2
+    },
+    {
+      "name": "Caddy",
+      "group": "Build and deploy",
+      "projects": 2
+    },
+    {
+      "name": "Claude API",
+      "group": "Back end",
+      "projects": 2
+    },
+    {
+      "name": "FastAPI",
+      "group": "Back end",
+      "projects": 2
+    },
+    {
+      "name": "SQLAlchemy",
+      "group": "Data",
+      "projects": 2
+    },
+    {
+      "name": "Tailwind CSS",
+      "group": "Front end",
+      "projects": 2
+    },
+    {
+      "name": "Testing Library",
+      "group": "Testing",
+      "projects": 2
+    },
+    {
+      "name": "Cheerio",
+      "group": "Data",
+      "projects": 1
+    },
+    {
+      "name": "D3",
+      "group": "Front end",
+      "projects": 1
+    },
+    {
+      "name": "Express",
+      "group": "Back end",
+      "projects": 1
+    },
+    {
+      "name": "Jest",
+      "group": "Testing",
+      "projects": 1
+    },
+    {
+      "name": "MapLibre",
+      "group": "Front end",
+      "projects": 1
+    },
+    {
+      "name": "Next.js",
+      "group": "Front end",
+      "projects": 1
+    },
+    {
+      "name": "Recharts",
+      "group": "Front end",
+      "projects": 1
+    },
+    {
+      "name": "Redis",
+      "group": "Data",
+      "projects": 1
+    },
+    {
+      "name": "SQLite",
+      "group": "Data",
+      "projects": 1
+    },
+    {
+      "name": "Sass",
+      "group": "Front end",
+      "projects": 1
+    },
+    {
+      "name": "Tauri",
+      "group": "Front end",
+      "projects": 1
+    }
+  ]
 }
