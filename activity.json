@@ -4,21 +4,21 @@
   "since": "2025-09-01",
   "totals": {
     "projects": 11,
-    "commits": 2379,
-    "commits90d": 927
+    "commits": 2396,
+    "commits90d": 944
   },
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.575
+      "share": 0.572
     },
     {
       "name": "Python",
-      "share": 0.238
+      "share": 0.243
     },
     {
       "name": "TypeScript",
-      "share": 0.122
+      "share": 0.121
     },
     {
       "name": "Rust",
@@ -47,23 +47,23 @@
     "shares": [
       {
         "name": "JavaScript",
-        "share": 0.464
+        "share": 0.459
       },
       {
         "name": "TypeScript",
-        "share": 0.242
+        "share": 0.237
       },
       {
         "name": "Python",
-        "share": 0.189
+        "share": 0.201
       },
       {
         "name": "Go",
-        "share": 0.044
+        "share": 0.043
       },
       {
         "name": "HTML",
-        "share": 0.027
+        "share": 0.026
       },
       {
         "name": "CSS",
@@ -83,8 +83,8 @@
     {
       "kind": "Sports data",
       "projects": 3,
-      "commits": 1900,
-      "commits90d": 606
+      "commits": 1917,
+      "commits90d": 623
     },
     {
       "kind": "History maps and graphs",
@@ -194,23 +194,23 @@
       "languages": [
         {
           "name": "Python",
-          "share": 0.599
+          "share": 0.62
         },
         {
           "name": "JavaScript",
-          "share": 0.276
+          "share": 0.267
         },
         {
           "name": "HTML",
-          "share": 0.074
+          "share": 0.065
         },
         {
           "name": "CSS",
-          "share": 0.051
+          "share": 0.048
         }
       ],
-      "commits": 205,
-      "commits90d": 205
+      "commits": 222,
+      "commits90d": 222
     },
     {
       "name": "History B",
