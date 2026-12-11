@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "generated": "2026-12-08",
+  "generated": "2026-12-11",
   "since": "2025-09-01",
   "totals": {
     "projects": 11,
-    "commits": 2396,
-    "commits90d": 944
+    "commits": 2405,
+    "commits90d": 953
   },
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.572
+      "share": 0.571
     },
     {
       "name": "Python",
@@ -29,6 +29,10 @@
       "share": 0.012
     },
     {
+      "name": "Shell",
+      "share": 0.012
+    },
+    {
       "name": "CSS",
       "share": 0.011
     },
@@ -38,7 +42,7 @@
     },
     {
       "name": "Other",
-      "share": 0.012
+      "share": 0.003
     }
   ],
   "languages90d": {
@@ -47,15 +51,15 @@
     "shares": [
       {
         "name": "JavaScript",
-        "share": 0.459
+        "share": 0.455
       },
       {
         "name": "TypeScript",
-        "share": 0.237
+        "share": 0.239
       },
       {
         "name": "Python",
-        "share": 0.201
+        "share": 0.199
       },
       {
         "name": "Go",
@@ -63,15 +67,15 @@
       },
       {
         "name": "HTML",
-        "share": 0.026
+        "share": 0.025
+      },
+      {
+        "name": "Shell",
+        "share": 0.021
       },
       {
         "name": "CSS",
         "share": 0.017
-      },
-      {
-        "name": "Shell",
-        "share": 0.016
       },
       {
         "name": "Other",
@@ -89,8 +93,8 @@
     {
       "kind": "History maps and graphs",
       "projects": 2,
-      "commits": 315,
-      "commits90d": 315
+      "commits": 324,
+      "commits90d": 324
     },
     {
       "kind": "Small tools",
@@ -168,23 +172,23 @@
       "languages": [
         {
           "name": "TypeScript",
-          "share": 0.816
+          "share": 0.802
         },
         {
           "name": "JavaScript",
-          "share": 0.117
+          "share": 0.115
         },
         {
           "name": "Shell",
-          "share": 0.05
+          "share": 0.067
         },
         {
           "name": "CSS",
           "share": 0.016
         }
       ],
-      "commits": 266,
-      "commits90d": 266
+      "commits": 275,
+      "commits90d": 275
     },
     {
       "name": "Sports data C",
