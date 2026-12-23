@@ -10,19 +10,19 @@
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.586
+      "share": 0.583
     },
     {
       "name": "Python",
-      "share": 0.227
+      "share": 0.226
     },
     {
       "name": "TypeScript",
-      "share": 0.125
+      "share": 0.13
     },
     {
       "name": "Rust",
-      "share": 0.017
+      "share": 0.016
     },
     {
       "name": "HTML",
@@ -55,7 +55,7 @@
       },
       {
         "name": "TypeScript",
-        "share": 0.22
+        "share": 0.221
       },
       {
         "name": "Python",
@@ -71,7 +71,7 @@
       },
       {
         "name": "Shell",
-        "share": 0.018
+        "share": 0.017
       },
       {
         "name": "CSS",
@@ -172,15 +172,15 @@
       "languages": [
         {
           "name": "TypeScript",
-          "share": 0.818
+          "share": 0.822
         },
         {
           "name": "JavaScript",
-          "share": 0.108
+          "share": 0.107
         },
         {
           "name": "Shell",
-          "share": 0.06
+          "share": 0.057
         },
         {
           "name": "CSS",
