@@ -1,28 +1,36 @@
 {
   "schema": 1,
-  "generated": "2026-12-23",
+  "generated": "2026-12-24",
   "since": "2025-09-01",
   "totals": {
     "projects": 11,
-    "commits": 2682,
-    "commits90d": 1230
+    "commits": 2773,
+    "commits90d": 1321
   },
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.583
+      "share": 0.569
     },
     {
       "name": "Python",
-      "share": 0.226
+      "share": 0.234
     },
     {
       "name": "TypeScript",
-      "share": 0.13
+      "share": 0.134
     },
     {
       "name": "Rust",
-      "share": 0.016
+      "share": 0.017
+    },
+    {
+      "name": "CSS",
+      "share": 0.011
+    },
+    {
+      "name": "Go",
+      "share": 0.011
     },
     {
       "name": "HTML",
@@ -31,14 +39,6 @@
     {
       "name": "Shell",
       "share": 0.011
-    },
-    {
-      "name": "CSS",
-      "share": 0.01
-    },
-    {
-      "name": "Go",
-      "share": 0.01
     },
     {
       "name": "Other",
@@ -51,27 +51,27 @@
     "shares": [
       {
         "name": "JavaScript",
-        "share": 0.522
+        "share": 0.548
       },
       {
         "name": "TypeScript",
-        "share": 0.221
+        "share": 0.206
       },
       {
         "name": "Python",
-        "share": 0.169
+        "share": 0.164
       },
       {
         "name": "Go",
-        "share": 0.033
+        "share": 0.031
       },
       {
         "name": "HTML",
-        "share": 0.021
+        "share": 0.02
       },
       {
         "name": "Shell",
-        "share": 0.017
+        "share": 0.016
       },
       {
         "name": "CSS",
@@ -87,8 +87,8 @@
     {
       "kind": "Sports data",
       "projects": 3,
-      "commits": 2146,
-      "commits90d": 852
+      "commits": 2237,
+      "commits90d": 943
     },
     {
       "kind": "History maps and graphs",
@@ -131,8 +131,8 @@
           "share": 0.009
         }
       ],
-      "commits": 1500,
-      "commits90d": 530
+      "commits": 1579,
+      "commits90d": 609
     },
     {
       "name": "Sports data B",
@@ -198,23 +198,23 @@
       "languages": [
         {
           "name": "Python",
-          "share": 0.599
+          "share": 0.602
         },
         {
           "name": "JavaScript",
-          "share": 0.292
+          "share": 0.291
         },
         {
           "name": "HTML",
-          "share": 0.061
+          "share": 0.06
         },
         {
           "name": "CSS",
-          "share": 0.048
+          "share": 0.047
         }
       ],
-      "commits": 261,
-      "commits90d": 261
+      "commits": 273,
+      "commits90d": 273
     },
     {
       "name": "History B",
@@ -403,11 +403,6 @@
     {
       "name": "Cheerio",
       "group": "Data",
-      "projects": 1
-    },
-    {
-      "name": "D3",
-      "group": "Front end",
       "projects": 1
     },
     {
