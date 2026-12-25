@@ -1,24 +1,24 @@
 {
   "schema": 1,
-  "generated": "2026-12-24",
+  "generated": "2026-12-25",
   "since": "2025-09-01",
   "totals": {
-    "projects": 11,
-    "commits": 2773,
-    "commits90d": 1321
+    "projects": 10,
+    "commits": 2796,
+    "commits90d": 1344
   },
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.569
+      "share": 0.566
     },
     {
       "name": "Python",
-      "share": 0.234
+      "share": 0.238
     },
     {
       "name": "TypeScript",
-      "share": 0.134
+      "share": 0.133
     },
     {
       "name": "Rust",
@@ -51,19 +51,19 @@
     "shares": [
       {
         "name": "JavaScript",
-        "share": 0.548
+        "share": 0.545
       },
       {
         "name": "TypeScript",
-        "share": 0.206
+        "share": 0.203
       },
       {
         "name": "Python",
-        "share": 0.164
+        "share": 0.171
       },
       {
         "name": "Go",
-        "share": 0.031
+        "share": 0.03
       },
       {
         "name": "HTML",
@@ -75,7 +75,7 @@
       },
       {
         "name": "CSS",
-        "share": 0.015
+        "share": 0.014
       },
       {
         "name": "Other",
@@ -87,8 +87,8 @@
     {
       "kind": "Sports data",
       "projects": 3,
-      "commits": 2237,
-      "commits90d": 943
+      "commits": 2266,
+      "commits90d": 972
     },
     {
       "kind": "History maps and graphs",
@@ -131,8 +131,8 @@
           "share": 0.009
         }
       ],
-      "commits": 1579,
-      "commits90d": 609
+      "commits": 1597,
+      "commits90d": 627
     },
     {
       "name": "Sports data B",
@@ -198,23 +198,23 @@
       "languages": [
         {
           "name": "Python",
-          "share": 0.602
+          "share": 0.628
         },
         {
           "name": "JavaScript",
-          "share": 0.291
+          "share": 0.272
         },
         {
           "name": "HTML",
-          "share": 0.06
+          "share": 0.056
         },
         {
           "name": "CSS",
-          "share": 0.047
+          "share": 0.044
         }
       ],
-      "commits": 273,
-      "commits90d": 273
+      "commits": 284,
+      "commits90d": 284
     },
     {
       "name": "History B",
@@ -351,11 +351,6 @@
       "projects": 3
     },
     {
-      "name": "GitHub Actions",
-      "group": "Build and deploy",
-      "projects": 3
-    },
-    {
       "name": "Postgres",
       "group": "Data",
       "projects": 3
@@ -383,6 +378,11 @@
     {
       "name": "FastAPI",
       "group": "Back end",
+      "projects": 2
+    },
+    {
+      "name": "GitHub Actions",
+      "group": "Build and deploy",
       "projects": 2
     },
     {
