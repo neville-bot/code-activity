@@ -1,43 +1,43 @@
 {
   "schema": 1,
-  "generated": "2026-12-27",
+  "generated": "2026-12-30",
   "since": "2025-09-01",
   "totals": {
     "projects": 10,
-    "commits": 2831,
-    "commits90d": 1379
+    "commits": 2938,
+    "commits90d": 1486
   },
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.562
+      "share": 0.56
     },
     {
       "name": "Python",
-      "share": 0.243
+      "share": 0.23
     },
     {
       "name": "TypeScript",
-      "share": 0.132
+      "share": 0.139
+    },
+    {
+      "name": "Shell",
+      "share": 0.021
     },
     {
       "name": "Rust",
-      "share": 0.017
-    },
-    {
-      "name": "Go",
-      "share": 0.011
+      "share": 0.016
     },
     {
       "name": "HTML",
       "share": 0.011
     },
     {
-      "name": "Shell",
-      "share": 0.011
+      "name": "CSS",
+      "share": 0.01
     },
     {
-      "name": "CSS",
+      "name": "Go",
       "share": 0.01
     },
     {
@@ -51,31 +51,31 @@
     "shares": [
       {
         "name": "JavaScript",
-        "share": 0.539
+        "share": 0.551
       },
       {
         "name": "TypeScript",
-        "share": 0.198
+        "share": 0.192
       },
       {
         "name": "Python",
-        "share": 0.184
-      },
-      {
-        "name": "Go",
-        "share": 0.03
-      },
-      {
-        "name": "HTML",
-        "share": 0.019
+        "share": 0.164
       },
       {
         "name": "Shell",
-        "share": 0.015
+        "share": 0.034
+      },
+      {
+        "name": "Go",
+        "share": 0.027
+      },
+      {
+        "name": "HTML",
+        "share": 0.018
       },
       {
         "name": "CSS",
-        "share": 0.014
+        "share": 0.013
       },
       {
         "name": "Other",
@@ -87,14 +87,14 @@
     {
       "kind": "Sports data",
       "projects": 3,
-      "commits": 2301,
-      "commits90d": 1007
+      "commits": 2364,
+      "commits90d": 1070
     },
     {
       "kind": "History maps and graphs",
       "projects": 2,
-      "commits": 372,
-      "commits90d": 372
+      "commits": 416,
+      "commits90d": 416
     },
     {
       "kind": "Small tools",
@@ -165,32 +165,6 @@
       "commits90d": 61
     },
     {
-      "name": "History A",
-      "kind": "History maps and graphs",
-      "private": true,
-      "mainLanguage": "TypeScript",
-      "languages": [
-        {
-          "name": "TypeScript",
-          "share": 0.822
-        },
-        {
-          "name": "JavaScript",
-          "share": 0.107
-        },
-        {
-          "name": "Shell",
-          "share": 0.057
-        },
-        {
-          "name": "CSS",
-          "share": 0.014
-        }
-      ],
-      "commits": 323,
-      "commits90d": 323
-    },
-    {
       "name": "Sports data C",
       "kind": "Sports data",
       "private": true,
@@ -198,23 +172,57 @@
       "languages": [
         {
           "name": "Python",
-          "share": 0.655
+          "share": 0.514
         },
         {
           "name": "JavaScript",
-          "share": 0.252
+          "share": 0.343
+        },
+        {
+          "name": "Shell",
+          "share": 0.066
         },
         {
           "name": "HTML",
-          "share": 0.052
+          "share": 0.043
         },
         {
           "name": "CSS",
-          "share": 0.041
+          "share": 0.035
         }
       ],
-      "commits": 309,
-      "commits90d": 309
+      "commits": 372,
+      "commits90d": 372
+    },
+    {
+      "name": "History A",
+      "kind": "History maps and graphs",
+      "private": true,
+      "mainLanguage": "TypeScript",
+      "languages": [
+        {
+          "name": "TypeScript",
+          "share": 0.76
+        },
+        {
+          "name": "JavaScript",
+          "share": 0.163
+        },
+        {
+          "name": "Shell",
+          "share": 0.063
+        },
+        {
+          "name": "CSS",
+          "share": 0.012
+        },
+        {
+          "name": "Other",
+          "share": 0.002
+        }
+      ],
+      "commits": 367,
+      "commits90d": 367
     },
     {
       "name": "History B",
@@ -341,14 +349,14 @@
       "projects": 5
     },
     {
-      "name": "Vite",
+      "name": "Docker",
       "group": "Build and deploy",
       "projects": 4
     },
     {
-      "name": "Docker",
+      "name": "Vite",
       "group": "Build and deploy",
-      "projects": 3
+      "projects": 4
     },
     {
       "name": "Postgres",
