@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated": "2026-12-31",
+  "generated": "2027-01-01",
   "since": "2025-09-01",
   "totals": {
     "projects": 10,
@@ -10,15 +10,15 @@
   "languages": [
     {
       "name": "JavaScript",
-      "share": 0.565
-    },
-    {
-      "name": "Python",
-      "share": 0.228
+      "share": 0.492
     },
     {
       "name": "TypeScript",
-      "share": 0.138
+      "share": 0.249
+    },
+    {
+      "name": "Python",
+      "share": 0.196
     },
     {
       "name": "Shell",
@@ -26,19 +26,11 @@
     },
     {
       "name": "Rust",
-      "share": 0.016
-    },
-    {
-      "name": "HTML",
-      "share": 0.011
-    },
-    {
-      "name": "CSS",
-      "share": 0.01
+      "share": 0.013
     },
     {
       "name": "Other",
-      "share": 0.012
+      "share": 0.028
     }
   ],
   "languages90d": {
@@ -47,11 +39,11 @@
     "shares": [
       {
         "name": "JavaScript",
-        "share": 0.553
+        "share": 0.538
       },
       {
         "name": "TypeScript",
-        "share": 0.194
+        "share": 0.216
       },
       {
         "name": "Python",
@@ -59,7 +51,7 @@
       },
       {
         "name": "Shell",
-        "share": 0.034
+        "share": 0.028
       },
       {
         "name": "Go",
@@ -67,11 +59,11 @@
       },
       {
         "name": "HTML",
-        "share": 0.018
+        "share": 0.017
       },
       {
         "name": "CSS",
-        "share": 0.013
+        "share": 0.011
       },
       {
         "name": "Other",
@@ -168,23 +160,19 @@
       "languages": [
         {
           "name": "TypeScript",
-          "share": 0.76
+          "share": 0.851
         },
         {
           "name": "JavaScript",
-          "share": 0.163
+          "share": 0.101
         },
         {
           "name": "Shell",
-          "share": 0.063
-        },
-        {
-          "name": "CSS",
-          "share": 0.012
+          "share": 0.041
         },
         {
           "name": "Other",
-          "share": 0.002
+          "share": 0.007
         }
       ],
       "commits": 376,
